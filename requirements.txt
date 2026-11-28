@@ -1,0 +1,7 @@
+pandas
+numpy
+scikit-learn
+iterative-stratification
+matplotlib
+jupyter
+nbconvert
