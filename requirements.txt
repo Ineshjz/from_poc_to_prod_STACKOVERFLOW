@@ -1,7 +1,7 @@
-pandas
-numpy
-scikit-learn
+-r requirements-app.txt
 iterative-stratification
 matplotlib
 jupyter
 nbconvert
+pytest
+httpx
