@@ -1,0 +1,6 @@
+# Dépendances de développement (tests + notebooks)
+-r requirements.txt
+pytest==9.2.0
+matplotlib==3.11.2
+jupyter==1.1.1
+nbconvert==7.17.2

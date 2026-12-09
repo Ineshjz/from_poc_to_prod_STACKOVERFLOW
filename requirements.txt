@@ -1,7 +1,8 @@
-pandas
-numpy
-scikit-learn
-iterative-stratification
-matplotlib
-jupyter
-nbconvert
+# Dépendances de production (entraînement + API)
+pandas==3.1.2
+numpy==2.5.5
+scikit-learn==1.9.1
+iterative-stratification==0.1.9
+joblib==1.6.0
+flask==3.1.3
+gunicorn==27.0.1
