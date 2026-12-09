@@ -1,0 +1,35 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Installation
+        run: |
+          pip install -r requirements.txt pytest==9.2.0
+          pip install --no-deps -e .
+      - name: Tests
+        run: pytest -v
+
+  docker:
+    needs: tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build de l'image (entraîne le modèle)
+        run: docker build -t stackoverflow-tags .
+      - name: Smoke test de l'API
+        run: |
+          docker run -d -p 8000:8000 --name api stackoverflow-tags
+          sleep 10
+          curl -sf localhost:8000/health
+          curl -sf -X POST localhost:8000/predict -H "Content-Type: application/json" -d '{"title": "How to read a csv file with pandas?"}'
