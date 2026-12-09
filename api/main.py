@@ -101,7 +101,7 @@ async def predict_csv(file: UploadFile = File(description="CSV avec une colonne 
     df, sep = read_csv_upload(raw)
     col = next((c for c in df.columns if c.strip().lower() in TITLE_COLUMNS), None)
     if col is None:
-        raise HTTPException(422, f"Colonne `title` introuvable. Colonnes reçues : {list(df.columns)}")
+        raise HTTPException(422, f"Colonne « title » introuvable dans le fichier (colonnes trouvées : {', '.join(map(str, df.columns))}).")
     if df.empty:
         raise HTTPException(422, "Le CSV ne contient aucune ligne")
     if len(df) > MAX_CSV_ROWS:
