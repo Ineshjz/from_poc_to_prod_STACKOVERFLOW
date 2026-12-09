@@ -51,6 +51,7 @@ class PredictResponse(BaseModel):
     title: str
     tags: list[str] = Field(description="Tags suggérés (au moins 1, au plus 5)")
     top_k: list[TagScore] = Field(description="Meilleurs candidats avec leur probabilité")
+    threshold: float = Field(description="Probabilité minimale pour qu'un tag soit suggéré")
 
 
 @app.get("/health")
@@ -60,4 +61,4 @@ def health():
 
 @app.post("/predict", response_model=PredictResponse)
 def predict(req: PredictRequest):
-    return {"title": req.title, **model.suggest(req.title, top_k=req.top_k)}
+    return {"title": req.title, **model.suggest(req.title, top_k=req.top_k), "threshold": model.threshold}
