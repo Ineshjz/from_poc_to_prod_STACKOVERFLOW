@@ -61,13 +61,19 @@ class TagSuggester:
 
     def suggest(self, title, top_k=5):
         """Tags suggérés (≥ seuil, au moins 1, au plus max_tags) et top_k des scores."""
-        proba = self.predict_proba([title])[0]
-        order = np.argsort(-proba)
-        n_tags = min(max(int((proba >= self.threshold).sum()), 1), self.max_tags)
-        return {
-            "tags": [str(self.classes[i]) for i in order[:n_tags]],
-            "top_k": [{"tag": str(self.classes[i]), "score": round(float(proba[i]), 4)} for i in order[:top_k]],
-        }
+        return self.suggest_many([title], top_k)[0]
+
+    def suggest_many(self, titles, top_k=5):
+        """Comme suggest, pour plusieurs titres en une seule passe du modèle."""
+        results = []
+        for proba in self.predict_proba(titles):
+            order = np.argsort(-proba)
+            n_tags = min(max(int((proba >= self.threshold).sum()), 1), self.max_tags)
+            results.append({
+                "tags": [str(self.classes[i]) for i in order[:n_tags]],
+                "top_k": [{"tag": str(self.classes[i]), "score": round(float(proba[i]), 4)} for i in order[:top_k]],
+            })
+        return results
 
     def save(self, path):
         Path(path).parent.mkdir(parents=True, exist_ok=True)

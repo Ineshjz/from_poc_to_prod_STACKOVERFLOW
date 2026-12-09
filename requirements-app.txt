@@ -3,6 +3,7 @@ pandas
 scikit-learn
 joblib
 fastapi
+python-multipart
 uvicorn
 streamlit
 requests

@@ -23,7 +23,20 @@ pip install -r requirements.txt
 
 ```bash
 python train.py                        # entraîne le modèle TF-IDF -> models/tfidf.joblib (~30 s)
-uvicorn api.main:app                   # terminal 1 : API sur http://localhost:8000 (doc : /docs)
-streamlit run app/streamlit_app.py     # terminal 2 : interface sur http://localhost:8501
+uvicorn api.main:app                   # terminal 1 : API
+streamlit run app/streamlit_app.py     # terminal 2 : interface
 python -m pytest tests                 # tests de l'API
+```
+
+- Interface Streamlit : http://localhost:8501 (onglets « Une question » et « Fichier CSV (batch) »)
+- Documentation interactive de l'API : http://localhost:8000/docs (tester une route : « Try it out » puis « Execute »)
+
+Routes de l'API :
+- `GET /health` : état du service
+- `POST /predict` : un titre, ex. `{"title": "How to join two tables in MySQL with PHP"}`
+- `POST /predict/csv` : batch, CSV avec une colonne `title` (exemple : `examples/questions.csv`) ;
+  renvoie le CSV avec les colonnes `suggested_tags` et `top_5`.
+
+```bash
+curl -F "file=@examples/questions.csv" http://localhost:8000/predict/csv -o questions_tags.csv
 ```
