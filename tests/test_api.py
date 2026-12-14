@@ -1,4 +1,4 @@
-"""Tests de l'API (nécessite models/tfidf.joblib : lancer `python train.py` avant)."""
+"""Tests de l'API (nécessite le registre models/ : lancer `python train.py` avant)."""
 import io
 
 import pandas as pd
@@ -18,6 +18,38 @@ def test_health(client):
     r = client.get("/health")
     assert r.status_code == 200
     assert r.json()["status"] == "ok" and r.json()["n_tags"] == 86
+    assert r.json()["production"] in r.json()["versions"]
+
+
+def test_models_registry(client):
+    r = client.get("/models")
+    assert r.status_code == 200
+    body = r.json()
+    assert [v["production"] for v in body["versions"]].count(True) == 1
+    for v in body["versions"]:
+        assert {"version", "created_at", "hyperparameters", "metrics_test", "data"} <= v.keys()
+        assert "per_tag_test" not in v and 0 < v["metrics_test"]["micro_f1"] < 1
+
+
+def test_model_detail_and_unknown_version(client):
+    r = client.get("/models/v1")
+    assert r.status_code == 200 and len(r.json()["per_tag_test"]) == 86
+    assert client.get("/models/v99").status_code == 404
+
+
+def test_predict_uses_production_by_default(client):
+    body = client.post("/predict", json={"title": "python list comprehension"}).json()
+    assert body["model_version"] == client.get("/health").json()["production"]
+    assert body["inference_ms"] >= 0
+
+
+def test_predict_with_explicit_version(client):
+    title = "How to join two tables in MySQL with PHP"
+    v1 = client.post("/predict", json={"title": title, "model_version": "v1"}).json()
+    v2 = client.post("/predict", json={"title": title, "model_version": "v2"}).json()
+    assert v1["model_version"] == "v1" and v2["model_version"] == "v2"
+    assert v1["threshold"] != v2["threshold"]
+    assert client.post("/predict", json={"title": title, "model_version": "v99"}).status_code == 404
 
 
 def test_predict_returns_relevant_tags(client):
@@ -73,6 +105,12 @@ def test_predict_csv_single_column_with_commas(client):
     r = post_csv(client, "title\nHow to read a file, line by line, in Java\n")
     df = pd.read_csv(io.StringIO(r.text))
     assert len(df) == 1 and "java" in df.loc[0, "suggested_tags"]
+
+
+def test_predict_csv_model_version(client):
+    r = post_csv(client, "title\nPython list sort\n", model_version="v1")
+    assert r.status_code == 200 and r.headers["x-model-version"] == "v1"
+    assert post_csv(client, "title\nPython list sort\n", model_version="v99").status_code == 404
 
 
 @pytest.mark.parametrize("content", ["question,auteur\nhello,bob\n", "title\n", ""])

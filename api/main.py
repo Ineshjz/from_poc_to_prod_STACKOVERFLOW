@@ -1,10 +1,11 @@
 """API de suggestion de tags Stack Overflow.
 
-Lancement (depuis la racine du repo) : uvicorn api.main:app --reload
+Lancement (depuis la racine du repo, après `python train.py`) : uvicorn api.main:app --reload
 Documentation interactive : http://localhost:8000/docs
 """
 import io
 import os
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -12,28 +13,27 @@ import pandas as pd
 from fastapi import FastAPI, File, HTTPException, Query, Response, UploadFile
 from pydantic import BaseModel, Field, field_validator
 
-from src.tagger import TagSuggester
+from src.registry import Registry
 
-MODEL_PATH = Path(os.getenv("MODEL_PATH", Path(__file__).parent.parent / "models" / "tfidf.joblib"))
-model: TagSuggester | None = None
+MODELS_DIR = Path(os.getenv("MODELS_DIR", Path(__file__).parent.parent / "models"))
+registry: Registry | None = None
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global model
-    if not MODEL_PATH.exists():
-        raise RuntimeError(f"Modèle introuvable : {MODEL_PATH}. Lancer d'abord `python train.py`.")
-    model = TagSuggester.load(MODEL_PATH)
+    global registry
+    registry = Registry(MODELS_DIR)
     yield
 
 
-app = FastAPI(title="Stack Overflow Tag Suggester", version="1.0", lifespan=lifespan,
+app = FastAPI(title="Stack Overflow Tag Suggester", version="2.0", lifespan=lifespan,
               description="Suggère des tags à partir du titre d'une question (TF-IDF + régression logistique).")
 
 
 class PredictRequest(BaseModel):
     title: str = Field(min_length=3, max_length=300, examples=["How to join two tables in MySQL with PHP"])
     top_k: int = Field(5, ge=1, le=20, description="Nombre de tags candidats renvoyés avec leur score")
+    model_version: str | None = Field(None, examples=["v2"], description="Version du modèle (défaut : production)")
 
     @field_validator("title")
     @classmethod
@@ -54,16 +54,50 @@ class PredictResponse(BaseModel):
     tags: list[str] = Field(description="Tags suggérés (au moins 1, au plus 5)")
     top_k: list[TagScore] = Field(description="Meilleurs candidats avec leur probabilité")
     threshold: float = Field(description="Probabilité minimale pour qu'un tag soit suggéré")
+    model_version: str = Field(description="Version du modèle utilisée")
+    inference_ms: float = Field(description="Temps de calcul du modèle (ms)")
+
+
+def resolve_version(version: str | None) -> str:
+    version = version or registry.production
+    if version not in registry.models:
+        raise HTTPException(404, f"Version inconnue : {version} (disponibles : {', '.join(registry.versions)})")
+    return version
 
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "n_tags": len(model.classes), "threshold": model.threshold}
+    model = registry.get()
+    return {"status": "ok", "production": registry.production, "versions": registry.versions,
+            "n_tags": len(model.classes), "threshold": model.threshold}
+
+
+def summary(version):
+    meta = {k: v for k, v in registry.metadata[version].items() if k != "per_tag_test"}
+    return {**meta, "production": version == registry.production}
+
+
+@app.get("/models", tags=["versions"])
+def list_models():
+    """Registre : toutes les versions déployées, leurs hyperparamètres et métriques sur le jeu de test."""
+    return {"production": registry.production, "versions": [summary(v) for v in registry.versions]}
+
+
+@app.get("/models/{version}", tags=["versions"])
+def get_model(version: str):
+    """Métadonnées complètes d'une version, dont les métriques par tag sur le jeu de test."""
+    version = resolve_version(version)
+    return {**summary(version), "per_tag_test": registry.metadata[version]["per_tag_test"]}
 
 
 @app.post("/predict", response_model=PredictResponse)
 def predict(req: PredictRequest):
-    return {"title": req.title, **model.suggest(req.title, top_k=req.top_k), "threshold": model.threshold}
+    version = resolve_version(req.model_version)
+    model = registry.get(version)
+    start = time.perf_counter()
+    result = model.suggest(req.title, top_k=req.top_k)
+    return {"title": req.title, **result, "threshold": model.threshold, "model_version": version,
+            "inference_ms": round((time.perf_counter() - start) * 1000, 2)}
 
 
 MAX_CSV_BYTES = 5_000_000
@@ -90,11 +124,14 @@ def read_csv_upload(raw: bytes) -> tuple[pd.DataFrame, str]:
 @app.post("/predict/csv", response_class=Response,
           responses={200: {"content": {"text/csv": {}}, "description": "Le CSV envoyé, avec les tags suggérés"}})
 async def predict_csv(file: UploadFile = File(description="CSV avec une colonne `title`"),
-                      top_k: int = Query(5, ge=1, le=20)):
+                      top_k: int = Query(5, ge=1, le=20),
+                      model_version: str | None = Query(None, description="Version du modèle (défaut : production)")):
     """Batch : suggère des tags pour chaque ligne d'un CSV (colonne `title`).
 
     Renvoie le même CSV avec deux colonnes ajoutées : `suggested_tags` et `top_<k>` (tag:score).
     """
+    version = resolve_version(model_version)
+    model = registry.get(version)
     raw = await file.read()
     if len(raw) > MAX_CSV_BYTES:
         raise HTTPException(413, f"Fichier trop volumineux (max {MAX_CSV_BYTES // 1_000_000} Mo)")
@@ -118,4 +155,4 @@ async def predict_csv(file: UploadFile = File(description="CSV avec une colonne 
 
     name = Path(file.filename or "questions.csv").stem
     return Response(df.to_csv(index=False, sep=sep), media_type="text/csv",
-                    headers={"Content-Disposition": f'attachment; filename="{name}_tags.csv"'})
+                    headers={"Content-Disposition": f'attachment; filename="{name}_tags.csv"', "X-Model-Version": version})

@@ -1,0 +1,13 @@
+{
+  "bert": {
+    "micro_f1": 0.567,
+    "macro_f1": 0.4808,
+    "precision@3": 0.3265,
+    "recall@3": 0.656,
+    "hamming_loss": 0.0141,
+    "threshold": 0.5,
+    "model": "bert-base-uncased",
+    "model_size_mb": 440,
+    "source": "02_bert.ipynb (Google Colab, GPU T4), jeu de test identique"
+  }
+}
