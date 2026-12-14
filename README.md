@@ -40,3 +40,13 @@ Routes de l'API :
 ```bash
 curl -F "file=@examples/questions.csv" http://localhost:8000/predict/csv -o questions_tags.csv
 ```
+
+## Déploiement sur Render
+
+Le fichier `render.yaml` décrit deux services web (plan gratuit) :
+- `stackoverflow-tags-api` : entraîne le modèle au build (`python train.py`) puis lance l'API ;
+- `stackoverflow-tags-app` : l'interface Streamlit, qui appelle l'API via la variable `API_URL`.
+
+Sur Render : **New > Blueprint**, choisir ce repo, puis **Apply**. Si l'URL attribuée à l'API
+diffère de `https://stackoverflow-tags-api.onrender.com`, mettre à jour `API_URL` dans le service Streamlit.
+Sur le plan gratuit, les services se mettent en veille après 15 min sans trafic (premier appel ~1 min).

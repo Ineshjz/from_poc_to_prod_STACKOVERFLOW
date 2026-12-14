@@ -1,0 +1,27 @@
+# Blueprint Render : API FastAPI + interface Streamlit (plan gratuit).
+# Déploiement : Render > New > Blueprint > choisir ce repo.
+services:
+  - type: web
+    name: stackoverflow-tags-api
+    runtime: python
+    plan: free
+    # Le modèle n'est pas versionné (models/ est ignoré) : on l'entraîne au build (~30 s)
+    buildCommand: pip install -r requirements-app.txt && python train.py
+    startCommand: uvicorn api.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.10
+
+  - type: web
+    name: stackoverflow-tags-app
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements-app.txt
+    startCommand: streamlit run app/streamlit_app.py --server.port $PORT --server.address 0.0.0.0 --server.headless true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.10
+      # URL publique de l'API : à corriger dans le dashboard si Render attribue un autre sous-domaine
+      - key: API_URL
+        value: https://stackoverflow-tags-api.onrender.com
