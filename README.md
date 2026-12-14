@@ -43,6 +43,10 @@ curl -F "file=@examples/questions.csv" http://localhost:8000/predict/csv -o ques
 
 ## Déploiement sur Render
 
+Application en ligne :
+- Interface Streamlit : https://stackoverflow-tags-app.onrender.com
+- API (documentation interactive) : https://stackoverflow-tags-api.onrender.com/docs
+
 Le fichier `render.yaml` décrit deux services web (plan gratuit) :
 - `stackoverflow-tags-api` : entraîne le modèle au build (`python train.py`) puis lance l'API ;
 - `stackoverflow-tags-app` : l'interface Streamlit, qui appelle l'API via la variable `API_URL`.
