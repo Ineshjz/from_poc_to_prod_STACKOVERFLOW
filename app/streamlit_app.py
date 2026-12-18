@@ -27,7 +27,6 @@ EXAMPLES = [
 MIN_OTHER_SCORE = 0.35   # en dessous, un tag candidat n'est pas proposé comme « autre piste »
 METRICS = {"micro_f1": "Micro-F1", "macro_f1": "Macro-F1", "precision@3": "Précision@3", "recall@3": "Rappel@3"}
 PRIMARY, MUTED, REFERENCE = "#4f46e5", "#94a3b8", "#cbd5e1"
-FEATURES = {"word+char": "mots + caractères", "char": "caractères seuls"}
 
 CSS = """
 <style>
@@ -51,7 +50,6 @@ h1, h2, h3 {letter-spacing: -0.02em;}
 .step {display: flex; gap: .75rem; align-items: flex-start; margin: .55rem 0;}
 .step .n {flex: none; display: grid; place-items: center; width: 1.6rem; height: 1.6rem; border-radius: 50%;
           background: rgba(79, 70, 229, .14); font-weight: 700; font-size: .8rem;}
-.big {font-size: 1.9rem; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1;}
 </style>
 """
 
@@ -87,13 +85,6 @@ def fetch_registry():
         return None
 
 
-@st.cache_data(ttl=60, show_spinner=False)
-def fetch_version(version):
-    r = requests.get(f"{API_URL}/models/{version}", timeout=90)
-    r.raise_for_status()
-    return r.json()
-
-
 def load_reference(name, key):
     path = ROOT / "artifacts" / name
     return json.loads(path.read_text(encoding="utf-8"))[key] if path.exists() else None
@@ -113,17 +104,22 @@ def ink():
     return ("#e6e8ef", "#a5a6fb") if dark else ("#1e2130", PRIMARY)
 
 
+CHANGES = {  # ce qui distingue chaque version, en une ligne
+    "v1": "Modèle du notebook 01",
+    "v2": "Seuil abaissé pour suggérer plus de tags",
+    "v3": "Caractères seuls (sans les mots)",
+    "v4": "Régularisation plus faible (C = 1)",
+}
+
+
+def version_change(v):
+    return CHANGES.get(v["version"], v["description"])
+
+
 def version_caption(v):
-    """Ce qui distingue une version : sa description, ses paramètres et son score de validation."""
     hp = v["hyperparameters"]
     val = v.get("metrics_val", {}).get("micro_f1")
-    return (f"{v['description']}  \nVariables : {FEATURES.get(hp.get('features', 'word+char'), '?')} · "
-            f"C = {hp['C']:g} · seuil {hp['threshold']:g}"
-            + (f" · micro-F1 val {val:.3f}" if val is not None else ""))
-
-
-def fmt_duration(seconds):
-    return f"{seconds:.0f} s" if seconds < 90 else f"{seconds / 60:.0f} min"
+    return f"{version_change(v)} · seuil {hp['threshold']:g}" + (f" · micro-F1 val {val:.3f}" if val else "")
 
 
 def chips(items, alt_style=False):
@@ -301,16 +297,7 @@ def page_csv():
 
 # ---------- Page 3 : registre et performances ----------
 
-COMPARE = {  # métrique -> (nom simple, explication)
-    "micro_f1": ("Score global", "Score principal (micro-F1) : combine la justesse des tags suggérés et la part des "
-                 "vrais tags retrouvés, sur l'ensemble des questions."),
-    "macro_f1": ("Score par tag", "Même score calculé tag par tag puis moyenné (macro-F1) : un tag rare compte "
-                 "autant qu'un tag fréquent."),
-    "precision@3": ("Justesse du top 3", "Parmi les 3 tags les mieux classés par le modèle, part de tags corrects."),
-    "recall@3": ("Couverture du top 3", "Part des vrais tags de la question qui figurent dans les 3 tags les mieux "
-                 "classés."),
-}
-KINDS = ["En production", "Autres versions", "Points de comparaison"]
+KINDS = ["En production", "Autres versions", "Références"]
 
 
 def comparison_rows(registry):
@@ -318,125 +305,66 @@ def comparison_rows(registry):
     rows = []
     baseline = load_reference("results_tfidf.json", "baseline")
     if baseline:
-        rows.append({"Modèle": "Baseline (3 tags les + fréquents)", "kind": KINDS[2], **baseline})
+        rows.append({"Modèle": "Baseline", "kind": KINDS[2], "micro_f1": baseline["micro_f1"]})
     for v in registry["versions"]:
         rows.append({"Modèle": version_label(v["version"], registry),
-                     "kind": KINDS[0] if v["production"] else KINDS[1], **v["metrics_test"]})
+                     "kind": KINDS[0] if v["production"] else KINDS[1], "micro_f1": v["metrics_test"]["micro_f1"]})
     bert = load_reference("results_bert.json", "bert")
     if bert:
-        rows.append({"Modèle": "BERT (non déployé)", "kind": KINDS[2], **bert})
+        rows.append({"Modèle": "BERT", "kind": KINDS[2], "micro_f1": bert["micro_f1"]})
     return pd.DataFrame(rows)
 
 
-def comparison_chart(df, metric):
-    colors = alt.Scale(domain=KINDS, range=[PRIMARY, MUTED, REFERENCE])
+def comparison_chart(df):
     base = alt.Chart(df).encode(
         y=alt.Y("Modèle:N", sort=list(df["Modèle"]), title=None,
-                axis=alt.Axis(labelFontSize=13, ticks=False, domain=False, labelLimit=260, minExtent=230)),
-        x=alt.X(f"{metric}:Q", scale=alt.Scale(domain=[0, 1]), title=None,
+                axis=alt.Axis(labelFontSize=13, ticks=False, domain=False, labelLimit=200, minExtent=130)),
+        x=alt.X("micro_f1:Q", scale=alt.Scale(domain=[0, 1]), title=None,
                 axis=alt.Axis(format="%", tickCount=5, gridOpacity=.35, domain=False)),
-        tooltip=["Modèle:N", alt.Tooltip(f"{metric}:Q", title=COMPARE[metric][0], format=".3f")])
+        tooltip=["Modèle:N", alt.Tooltip("micro_f1:Q", title="Micro-F1", format=".3f")])
     bars = base.mark_bar(cornerRadiusEnd=4, height=18).encode(
-        color=alt.Color("kind:N", scale=colors, legend=alt.Legend(orient="top", title=None)))
+        color=alt.Color("kind:N", scale=alt.Scale(domain=KINDS, range=[PRIMARY, MUTED, REFERENCE]),
+                        legend=alt.Legend(orient="top", title=None)))
     labels = base.mark_text(align="left", dx=5, fontSize=12, color=ink()[0]).encode(
-        text=alt.Text(f"{metric}:Q", format=".3f"))
+        text=alt.Text("micro_f1:Q", format=".3f"))
     return (bars + labels).properties(height=36 * len(df) + 30)
 
 
 def page_models():
     registry = fetch_registry()
-    st.markdown("<div class='hero-title'>Registre des modèles</div>"
-                "<div class='hero-sub'>Chaque version est une recette reproductible (données, variables, "
-                "hyperparamètres, seuil) entraînée par <code>train.py</code> et évaluée sur le même jeu de test."
-                "</div>", unsafe_allow_html=True)
     if registry is None:
         st.error("Le registre est indisponible : l'API ne répond pas.", icon=":material/cloud_off:")
         return
     versions = registry["versions"]
     prod = next(v for v in versions if v["production"])
+    n_test = prod["data"]["n_test"]
+    st.markdown("<div class='hero-title'>Modèles</div>"
+                f"<div class='hero-sub'>{len(versions)} versions entraînées et évaluées sur les mêmes "
+                f"{n_test} questions de test.</div>", unsafe_allow_html=True)
 
     st.markdown(f"#### En production : {prod['version']}")
-    st.caption(prod["description"])
-    k = st.columns(5)
+    k = st.columns(3)
     k[0].metric("Micro-F1 (test)", f"{prod['metrics_test']['micro_f1']:.3f}", border=True)
     k[1].metric("Macro-F1 (test)", f"{prod['metrics_test']['macro_f1']:.3f}", border=True)
-    k[2].metric("Rappel@3 (test)", f"{prod['metrics_test']['recall@3']:.3f}", border=True)
-    k[3].metric("Tags / question", f"{prod['metrics_test']['tags_per_post']:.2f}", border=True)
-    k[4].metric("Taille", f"{prod['model_size_mb']:.0f} Mo", border=True,
-                help=f"Entraîné en {fmt_duration(prod['train_seconds'])} sur CPU")
+    k[2].metric("Tags suggérés / question", f"{prod['metrics_test']['tags_per_post']:.2f}", border=True)
 
     st.markdown("#### Versions")
-    reg = pd.DataFrame([{
-        "Version": v["version"], "Statut": "● production" if v["production"] else "expérience / archivée",
-        "Variables": FEATURES.get(v["hyperparameters"].get("features", "word+char"), "?"),
-        "C": v["hyperparameters"]["C"], "Seuil": v["hyperparameters"]["threshold"],
-        "Micro-F1 val": v.get("metrics_val", {}).get("micro_f1"), "Micro-F1 test": v["metrics_test"]["micro_f1"],
-        "Macro-F1 test": v["metrics_test"]["macro_f1"], "Tags / question": v["metrics_test"]["tags_per_post"],
-        "Taille (Mo)": v["model_size_mb"],
-        "Commit · date": f"{v.get('git_commit') or '?'} · {v['created_at'][8:10]}/{v['created_at'][5:7]}",
-    } for v in versions])
-    st.dataframe(reg, hide_index=True, width="stretch", column_config={
-        "Micro-F1 val": st.column_config.NumberColumn(format="%.3f"),
+    st.dataframe(pd.DataFrame([{
+        "Version": version_label(v["version"], registry), "Ce qui change": version_change(v),
+        "Seuil": v["hyperparameters"]["threshold"],
+        "Micro-F1 validation": v.get("metrics_val", {}).get("micro_f1"),
+        "Micro-F1 test": v["metrics_test"]["micro_f1"],
+    } for v in versions]), hide_index=True, width="stretch", column_config={
+        "Micro-F1 validation": st.column_config.NumberColumn(format="%.3f"),
         "Micro-F1 test": st.column_config.NumberColumn(format="%.3f"),
-        "Macro-F1 test": st.column_config.NumberColumn(format="%.3f"),
-        "Tags / question": st.column_config.NumberColumn(format="%.2f"),
     })
-    with st.expander("Description des versions et règle de mise en production", icon=":material/rule:"):
-        for v in versions:
-            st.markdown(f"- **{v['version']}** — {v['description']}")
-        st.markdown(
-            "**Règle** : la production est choisie sur la **validation**, jamais sur le test (qui reste une mesure "
-            "finale indépendante). Parmi les versions dont le seuil est recalé pour suggérer un nombre réaliste "
-            "de tags, on retient le meilleur micro-F1 de validation. Un léger écart de classement sur le test "
-            "(quelques millièmes) relève du bruit statistique sur 826 questions.")
+    st.caption("La version en production est choisie sur la validation : meilleur micro-F1 parmi les versions "
+               "qui suggèrent un nombre réaliste de tags (v2, v3, v4). Le test ne sert qu'à la mesure finale.")
 
-    st.markdown("#### Quelle version retrouve le mieux les bons tags ?")
-    df = comparison_rows(registry)
-    n_test = prod["data"]["n_test"]
-    st.markdown(f"Chaque modèle a suggéré des tags pour **{n_test} questions qu'il n'a jamais vues** pendant "
-                "l'entraînement ; on compare ses suggestions aux vrais tags. **Plus la barre est longue, meilleur "
-                "est le modèle.** Deux points de comparaison encadrent nos versions : une baseline naïve (toujours "
-                "les 3 tags les plus fréquents) et BERT, un modèle de langue bien plus lourd (notebook 02).")
-    metric = st.segmented_control("Score affiché", list(COMPARE), default="micro_f1",
-                                  format_func=lambda m: COMPARE[m][0], key="cmp_metric") or "micro_f1"
-    st.caption(COMPARE[metric][1])
-    tab_chart, tab_table = st.tabs([":material/bar_chart: Graphique", ":material/table: Tableau"])
-    with tab_chart:
-        st.altair_chart(comparison_chart(df, metric), width="stretch")
-    with tab_table:
-        cols = {**{m: c[0] for m, c in COMPARE.items()}, "hamming_loss": "Taux d'erreur tag par tag ↓"}
-        st.dataframe(df.set_index("Modèle")[list(cols)].rename(columns=cols).round(3), width="stretch")
-    ours = df[df.kind != KINDS[2]][metric]
-    refs = dict(zip(df["Modèle"], df[metric]))
-    base_v, bert_v = refs.get("Baseline (3 tags les + fréquents)"), refs.get("BERT (non déployé)")
-    msg = f"**À retenir** : nos 4 versions obtiennent entre {ours.min():.3f} et {ours.max():.3f}"
-    if base_v is not None:
-        msg += f", très au-dessus de la baseline ({base_v:.3f})"
-    if bert_v is not None:
-        msg += f", et au niveau de BERT ({bert_v:.3f})"
-    msg += (". Les écarts entre versions sont faibles : la version en production n'est pas choisie sur ce "
-            "graphique mais sur un jeu de validation séparé (voir la règle plus haut).")
-    st.info(msg, icon=":material/lightbulb:")
-
-    st.markdown("#### Détail par tag")
-    c1, c2 = st.columns([1, 2])
-    names = [v["version"] for v in versions]
-    version = c1.selectbox("Version", names, index=names.index(registry["production"]),
-                           format_func=lambda v: version_label(v, registry), key="per_tag_version")
-    search = c2.text_input("Filtrer", placeholder="Rechercher un tag…", key="tag_search")
-    per_tag = pd.DataFrame(fetch_version(version)["per_tag_test"]).sort_values("f1", ascending=False)
-    st.caption(f"F1 par tag sur le jeu de test · {(per_tag.f1 < 0.3).sum()} tags sur {len(per_tag)} ont un F1 "
-               "inférieur à 0,3 · support = nombre de questions de test portant ce tag.")
-    if search:
-        per_tag = per_tag[per_tag.tag.str.contains(search.strip().lower(), regex=False)]
-    st.dataframe(
-        per_tag.rename(columns={"tag": "Tag", "precision": "Précision", "recall": "Rappel", "f1": "F1",
-                                "support": "Support"}),
-        column_config={"F1": st.column_config.ProgressColumn(format="%.2f", min_value=0, max_value=1),
-                       "Précision": st.column_config.NumberColumn(format="%.2f"),
-                       "Rappel": st.column_config.NumberColumn(format="%.2f")},
-        hide_index=True, width="stretch", height=360)
-    st.caption(f"API : [{API_URL}/docs]({API_URL}/docs) · routes `GET /models` et `GET /models/{{version}}`")
+    st.markdown("#### Comparaison (micro-F1 sur le test)")
+    st.altair_chart(comparison_chart(comparison_rows(registry)), width="stretch")
+    st.caption("Baseline : suggère toujours les 3 tags les plus fréquents. BERT : modèle fine-tuné dans le "
+               "notebook 02, non déployé.")
 
 
 # ---------- Application ----------

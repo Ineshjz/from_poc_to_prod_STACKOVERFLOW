@@ -52,8 +52,8 @@ curl -F "file=@examples/questions.csv" http://localhost:8000/predict/csv -o ques
 
 Interface Streamlit (`app/streamlit_app.py`) en trois pages, avec une barre de navigation en haut.
 L'en-tête, commun aux trois pages, affiche l'état de l'API et un menu de **version du modèle** :
-toutes les prédictions utilisent la version choisie (production par défaut). Chaque version y est décrite :
-ce qui change par rapport aux autres, ses variables, sa régularisation C, son seuil et son micro-F1 de validation.
+toutes les prédictions utilisent la version choisie (production par défaut). Chaque version y est décrite
+en une ligne : ce qui change, son seuil et son micro-F1 de validation.
 
 ![Choix de la version du modèle](docs/choix_modele.png)
  Le thème clair ou sombre
@@ -73,14 +73,9 @@ résultats, les tags les plus suggérés, et un bouton pour télécharger le CSV
 
 ![Page Fichier CSV](docs/fichier_csv.png)
 
-**Modèles** : la vue technique du projet.
-- indicateurs de la version en production (micro-F1, macro-F1, rappel@3, tags par question, taille) ;
-- registre des versions : variables, C, seuil, micro-F1 de validation et de test, commit, date ;
-  la règle de mise en production est rappelée dans un encadré dépliable ;
-- « Quelle version retrouve le mieux les bons tags ? » : les 4 versions comparées sur les 826 questions
-  de test, encadrées par une baseline naïve et BERT ; score au choix (score global, score par tag,
-  justesse et couverture du top 3) avec son explication, en graphique ou en tableau, et une conclusion ;
-- F1, précision et rappel par tag pour la version choisie, avec une recherche.
+**Modèles** : la version en production et ses scores sur le test (micro-F1, macro-F1, tags suggérés par
+question), le tableau des 4 versions (ce qui change, seuil, micro-F1 en validation et en test) avec la règle
+de choix de la production, et une comparaison du micro-F1 avec la baseline et BERT.
 
 ![Page Modèles](docs/modeles.png)
 
