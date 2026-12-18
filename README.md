@@ -3,6 +3,9 @@
 Prédire les tags d'une question Stack Overflow à partir de son titre (multi-label) :
 TF-IDF + régression logistique, puis fine-tuning de BERT.
 
+**Application en ligne : https://stackoverflow-tags-app.onrender.com**
+(API : https://stackoverflow-tags-api.onrender.com/docs — premier chargement ~1 min si le service est en veille)
+
 ## Installation (local, Python 3.10+)
 
 ```bash
@@ -28,13 +31,13 @@ streamlit run app/streamlit_app.py     # terminal 2 : interface
 python -m pytest tests                 # tests de l'API
 ```
 
-- Interface Streamlit : http://localhost:8501 — pages « Suggérer », « Fichier CSV » et « Modèles »
-  (registre, comparaison, F1 par tag) ; version du modèle choisie dans l'en-tête ; thème clair / sombre
+- Interface Streamlit : http://localhost:8501 (voir [Interface](#interface))
 - Documentation interactive de l'API : http://localhost:8000/docs (tester une route : « Try it out » puis « Execute »)
 
 Routes de l'API :
 - `GET /health` : état du service et version de production
-- `GET /models` : registre des versions (date, commit, empreinte des données, hyperparamètres, métriques de test)
+- `GET /models` : registre des versions (date, commit, empreinte des données, hyperparamètres,
+  métriques de validation et de test)
 - `GET /models/{version}` : détail d'une version, dont le F1 par tag
 - `POST /predict` : un titre, ex. `{"title": "How to join two tables in MySQL with PHP"}` ;
   champ optionnel `model_version` (défaut : production)
@@ -44,6 +47,38 @@ Routes de l'API :
 ```bash
 curl -F "file=@examples/questions.csv" http://localhost:8000/predict/csv -o questions_tags.csv
 ```
+
+## Interface
+
+Interface Streamlit (`app/streamlit_app.py`) en trois pages, avec une barre de navigation en haut.
+L'en-tête, commun aux trois pages, affiche l'état de l'API et un sélecteur de **version du modèle** :
+toutes les prédictions utilisent la version choisie (production par défaut). Le thème clair ou sombre
+suit le réglage du système ; il est défini dans `.streamlit/config.toml` (police Inter, couleurs, rayons).
+
+**Suggérer** : saisir un titre (ou cliquer un exemple) puis Entrée. Les tags suggérés s'affichent avec leur
+probabilité, suivis des « autres pistes » et d'une ligne à copier. À droite, le graphique des 8 tags les plus
+probables montre le seuil de décision. Sous les résultats : version utilisée, temps de calcul du modèle et
+temps de réponse de l'API.
+
+![Page Suggérer](docs/suggerer.png)
+
+**Fichier CSV** : importer un CSV avec une colonne `title` (séparateur `,` `;` ou tabulation détecté ;
+10 000 lignes et 5 Mo maximum ; un fichier modèle est téléchargeable). La page affiche 4 indicateurs
+(questions analysées, tags par question, tag le plus fréquent, temps de traitement), le tableau des
+résultats, les tags les plus suggérés, et un bouton pour télécharger le CSV enrichi.
+
+![Page Fichier CSV](docs/fichier_csv.png)
+
+**Modèles** : la vue technique du projet.
+- indicateurs de la version en production (micro-F1, macro-F1, rappel@3, tags par question, taille) ;
+- registre des versions : variables, C, seuil, micro-F1 de validation et de test, commit, date ;
+  la règle de mise en production est rappelée dans un encadré dépliable ;
+- comparaison sur le jeu de test de la baseline, des 4 versions et de BERT, métrique au choix,
+  en graphique ou en tableau ;
+- pourquoi TF-IDF plutôt que BERT en production (qualité, taille, déploiement) ;
+- F1, précision et rappel par tag pour la version choisie, avec une recherche.
+
+![Page Modèles](docs/modeles.png)
 
 ## Versioning du modèle
 
