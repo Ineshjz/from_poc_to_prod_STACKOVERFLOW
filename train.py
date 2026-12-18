@@ -20,26 +20,31 @@ from sklearn.metrics import f1_score, hamming_loss, precision_recall_fscore_supp
 from sklearn.preprocessing import MultiLabelBinarizer
 
 from src.registry import save_version, write_registry
-from src.tagger import TagSuggester, load_posts, make_classifier, make_features, predict_with_threshold
+from src.tagger import FEATURE_SETS, TagSuggester, load_posts, make_classifier, make_features, predict_with_threshold
 
 ROOT = Path(__file__).parent
 DATA = ROOT / "stackoverflow_posts.csv"
 MODELS_DIR = ROOT / "models"
 THRESHOLDS = np.round(np.arange(0.30, 0.801, 0.025), 3)
 
+# features : jeu de variables (src.tagger.FEATURE_SETS) ; C : régularisation ; threshold : nombre ou "tuned"
 VERSIONS = {
     "v1": {"description": "Modèle du notebook 01 : seuil 0.625 qui maximise le micro-F1 de validation "
                           "(mais ne suggère souvent qu'un seul tag)",
-           "train_on": ["train", "val"], "threshold": 0.625},
+           "features": "word+char", "C": 0.25, "train_on": ["train", "val"], "threshold": 0.625},
     "v2": {"description": "Même modèle, seuil recalé sur la validation pour suggérer autant de tags "
                           "par question que les vrais posts",
-           "train_on": ["train", "val"], "threshold": "tuned"},
+           "features": "word+char", "C": 0.25, "train_on": ["train", "val"], "threshold": "tuned"},
+    "v3": {"description": "Expérience : n-grammes de caractères seuls (sans les mots), seuil recalé",
+           "features": "char", "C": 0.25, "train_on": ["train", "val"], "threshold": "tuned"},
+    "v4": {"description": "Expérience : régularisation plus faible (C = 1), seuil recalé",
+           "features": "word+char", "C": 1.0, "train_on": ["train", "val"], "threshold": "tuned"},
 }
 PRODUCTION = "v2"
 
 
-def fit(titles, Y, C):
-    features = make_features().fit(titles)
+def fit(titles, Y, C, kind="word+char"):
+    features = make_features(kind).fit(titles)
     return features, make_classifier(C).fit(features.transform(titles), Y)
 
 
@@ -85,40 +90,43 @@ def main():
     split = posts.post_id.map(pd.read_csv(ROOT / "artifacts" / "split.csv").set_index("post_id")["split"]).values
     masks = {name: split == name for name in ("train", "val", "test")}
     te = masks["test"]
-    C = json.loads((ROOT / "artifacts" / "results_tfidf.json").read_text())["tfidf_logreg"]["C"]
     common = {"created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "git_commit": git_commit(),
               "sklearn_version": sklearn.__version__,
               "data": {"file": DATA.name, "sha256": hashlib.sha256(DATA.read_bytes()).hexdigest()[:12],
                        "n_posts": len(posts), "n_tags": len(mlb.classes_),
                        "n_test": int(te.sum())}}
 
-    # Un même jeu d'entraînement n'est ajusté qu'une fois : v1 et v2 partagent le modèle, seul le seuil change
+    # Une même recette (données, variables, C) n'est ajustée qu'une fois : v1 et v2 partagent le modèle
     fitted = {}
 
-    def get_fit(train_on):
-        key = tuple(train_on)
+    def get_fit(train_on, kind, C):
+        key = (tuple(train_on), kind, C)
         if key not in fitted:
-            tr = np.logical_or.reduce([masks[s] for s in key])
+            tr = np.logical_or.reduce([masks[s] for s in train_on])
             start = time.perf_counter()
-            features, clf = fit(titles[tr], Y[tr], C)
+            features, clf = fit(titles[tr], Y[tr], C, kind)
             fitted[key] = (features, clf, tr, time.perf_counter() - start)
-            print(f"Modèle ajusté sur {'+'.join(key)} ({tr.sum()} posts) en {fitted[key][3]:.0f} s")
+            print(f"Modèle ajusté : {kind}, C={C}, {'+'.join(train_on)} ({tr.sum()} posts) en {fitted[key][3]:.0f} s")
         return fitted[key]
 
     for version, spec in VERSIONS.items():
+        kind, C = spec["features"], spec["C"]
         threshold = spec["threshold"]
         if threshold == "tuned":
-            threshold = tune_threshold(*get_fit(["train"])[:2], titles, Y, masks["val"])
-        features, clf, tr, train_seconds = get_fit(spec["train_on"])
+            threshold = tune_threshold(*get_fit(["train"], kind, C)[:2], titles, Y, masks["val"])
+        # Validation : modèle ajusté sur le train seul (sert à choisir la version de production)
+        f_tr, clf_tr = get_fit(["train"], kind, C)[:2]
+        va = masks["val"]
+        metrics_val = evaluate(Y[va], clf_tr.predict_proba(f_tr.transform(titles[va])), threshold)
+        features, clf, tr, train_seconds = get_fit(spec["train_on"], kind, C)
 
         proba_test = clf.predict_proba(features.transform(titles[te]))
         metrics = {k: round(float(v), 4) for k, v in evaluate(Y[te], proba_test, threshold).items()}
         meta = save_version(MODELS_DIR, version, TagSuggester(features, clf, mlb.classes_, threshold), {
-            **common, "description": spec["description"], "algorithm": "TF-IDF (mots 1-2 + caractères 2-5) "
-            "+ régression logistique one-vs-rest",
-            "hyperparameters": {"C": C, "threshold": threshold, "class_weight": "balanced"},
+            **common, "description": spec["description"], "algorithm": f"{FEATURE_SETS[kind]} + régression logistique one-vs-rest",
+            "hyperparameters": {"features": kind, "C": C, "threshold": threshold, "class_weight": "balanced"},
             "train_on": spec["train_on"], "n_train": int(tr.sum()), "train_seconds": round(train_seconds, 1),
-            "metrics_test": metrics, "per_tag_test": per_tag_metrics(Y[te], proba_test, threshold, mlb.classes_),
+            "metrics_val": {k: round(float(v), 4) for k, v in metrics_val.items()}, "metrics_test": metrics, "per_tag_test": per_tag_metrics(Y[te], proba_test, threshold, mlb.classes_),
         })
         print(f"{version} | entraîné sur {'+'.join(spec['train_on'])} ({tr.sum()} posts) | seuil {threshold} "
               f"| micro-F1 test {metrics['micro_f1']:.4f} | {meta['model_size_mb']} Mo")

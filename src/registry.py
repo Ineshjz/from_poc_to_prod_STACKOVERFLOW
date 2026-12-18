@@ -1,10 +1,11 @@
 """Registre des versions du modèle.
 
 Arborescence :
-    models/registry.json          {"production": "v2", "versions": ["v1", "v2"]}
-    models/<version>/model.joblib modèle entraîné (TagSuggester)
+    models/registry.json          {"production": "v2", "versions": ["v1", "v2", "v3", "v4"]}
+    models/<version>/model.joblib poids du modèle (identiques entre versions qui ne diffèrent que par le seuil)
     models/<version>/metadata.json date, commit, données, hyperparamètres, métriques de test
 """
+import hashlib
 import json
 from pathlib import Path
 
@@ -40,9 +41,16 @@ class Registry:
         info = json.loads(path.read_text(encoding="utf-8"))
         self.production = info["production"]
         self.models, self.metadata = {}, {}
+        loaded = {}  # sha256 du fichier -> modèle : des poids identiques ne sont chargés qu'une fois
         for v in info["versions"]:
-            self.models[v] = TagSuggester.load(models_dir / v / "model.joblib")
-            self.metadata[v] = json.loads((models_dir / v / "metadata.json").read_text(encoding="utf-8"))
+            meta = json.loads((models_dir / v / "metadata.json").read_text(encoding="utf-8"))
+            path = models_dir / v / "model.joblib"
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            threshold = meta["hyperparameters"]["threshold"]
+            if digest not in loaded:
+                loaded[digest] = TagSuggester.load(path, threshold)
+            self.models[v] = loaded[digest].with_threshold(threshold)
+            self.metadata[v] = {**meta, "weights_sha256": digest[:12]}
 
     @property
     def versions(self):

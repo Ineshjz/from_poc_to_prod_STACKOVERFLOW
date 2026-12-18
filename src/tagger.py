@@ -27,11 +27,18 @@ def load_posts(csv_path, min_tag_count=MIN_TAG_COUNT):
     return posts[posts.tags.str.len() > 0].reset_index(drop=True)
 
 
-def make_features():
-    return FeatureUnion([
-        ("word", TfidfVectorizer(ngram_range=(1, 2), token_pattern=TOKEN_PATTERN, sublinear_tf=True)),
-        ("char", TfidfVectorizer(analyzer="char_wb", ngram_range=(2, 5), sublinear_tf=True)),
-    ])
+FEATURE_SETS = {
+    "word+char": "TF-IDF mots (1-2 grammes) + caractères (2-5 grammes)",
+    "char": "TF-IDF caractères (2-5 grammes) seuls",
+}
+
+
+def make_features(kind="word+char"):
+    blocks = {
+        "word": TfidfVectorizer(ngram_range=(1, 2), token_pattern=TOKEN_PATTERN, sublinear_tf=True),
+        "char": TfidfVectorizer(analyzer="char_wb", ngram_range=(2, 5), sublinear_tf=True),
+    }
+    return FeatureUnion([(name, blocks[name]) for name in kind.split("+")])
 
 
 def make_classifier(C):
@@ -75,11 +82,17 @@ class TagSuggester:
             })
         return results
 
+    def with_threshold(self, threshold):
+        """Même modèle (poids partagés en mémoire), autre seuil de décision."""
+        return TagSuggester(self.features, self.classifier, self.classes, threshold, self.max_tags)
+
     def save(self, path):
+        """Sauvegarde les poids seuls : le seuil vit dans les métadonnées de la version, si bien que
+        deux versions qui ne diffèrent que par le seuil produisent des fichiers identiques."""
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         joblib.dump({"features": self.features, "classifier": self.classifier, "classes": self.classes,
-                     "threshold": self.threshold, "max_tags": self.max_tags}, path, compress=3)
+                     "max_tags": self.max_tags}, path, compress=3)
 
     @classmethod
-    def load(cls, path):
-        return cls(**joblib.load(path))
+    def load(cls, path, threshold):
+        return cls(**joblib.load(path), threshold=threshold)

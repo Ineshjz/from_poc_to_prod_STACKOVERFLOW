@@ -28,8 +28,8 @@ streamlit run app/streamlit_app.py     # terminal 2 : interface
 python -m pytest tests                 # tests de l'API
 ```
 
-- Interface Streamlit : http://localhost:8501 (onglets « Une question », « Plusieurs questions » et
-  « Modèles & performances » ; version du modèle choisie dans la barre latérale)
+- Interface Streamlit : http://localhost:8501 — pages « Suggérer », « Fichier CSV » et « Modèles »
+  (registre, comparaison, F1 par tag) ; version du modèle choisie dans l'en-tête ; thème clair / sombre
 - Documentation interactive de l'API : http://localhost:8000/docs (tester une route : « Try it out » puis « Execute »)
 
 Routes de l'API :
@@ -50,15 +50,24 @@ curl -F "file=@examples/questions.csv" http://localhost:8000/predict/csv -o ques
 `train.py` entraîne chaque version décrite dans `VERSIONS` et l'enregistre dans le registre :
 
 ```
-models/registry.json           {"production": "v2", "versions": ["v1", "v2"]}
-models/<version>/model.joblib  modèle entraîné
-models/<version>/metadata.json date, commit git, sha256 des données, hyperparamètres, métriques de test
+models/registry.json           {"production": "v2", "versions": ["v1", "v2", "v3", "v4"]}
+models/<version>/model.joblib  poids du modèle (le seuil est dans les métadonnées)
+models/<version>/metadata.json date, commit git, sha256 des données, hyperparamètres,
+                               métriques de validation et de test (globales et par tag)
 ```
 
-| Version | Description | Seuil | Micro-F1 test | Macro-F1 test | Tags / question |
-|---|---|---|---|---|---|
-| v1 | modèle du notebook 01 (seuil qui maximise le micro-F1) | 0.625 | 0.564 | 0.524 | 1.28 |
-| v2 (production) | même modèle, seuil recalé pour suggérer autant de tags que les vrais posts | 0.525 | 0.562 | 0.536 | 1.53 |
+| Version | Variables | C | Seuil | Micro-F1 val | Micro-F1 test | Macro-F1 test | Tags / question |
+|---|---|---|---|---|---|---|---|
+| v1 | mots + caractères | 0.25 | 0.625 (max micro-F1) | 0.576 | 0.564 | 0.524 | 1.28 |
+| **v2 (production)** | mots + caractères | 0.25 | 0.525 (recalé) | **0.558** | 0.562 | 0.536 | 1.53 |
+| v3 | caractères seuls | 0.25 | 0.55 (recalé) | 0.524 | 0.550 | 0.544 | 1.62 |
+| v4 | mots + caractères | 1 | 0.475 (recalé) | 0.556 | 0.568 | 0.537 | 1.57 |
+
+**Règle de mise en production** : choisie sur la validation, jamais sur le test. Parmi les versions dont le
+seuil est recalé pour suggérer un nombre réaliste de tags (v2, v3, v4), on garde le meilleur micro-F1 de
+validation : v2. L'avance de v4 sur le test (+0.006) relève du bruit sur 826 questions.
+v1 et v2 partagent les mêmes poids (fichiers identiques) : l'API ne les charge qu'une fois et git ne les stocke
+qu'une fois ; les 4 versions tiennent dans ~320 Mo de RAM.
 
 Les modèles sont versionnés dans git (26 Mo par version) : Render les charge tels quels, sans ré-entraîner.
 Pour publier une nouvelle version : l'ajouter dans `VERSIONS`, changer `PRODUCTION` si besoin,

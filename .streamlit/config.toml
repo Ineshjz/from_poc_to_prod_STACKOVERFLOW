@@ -1,9 +1,32 @@
 [theme]
-primaryColor = "#E8730C"
-backgroundColor = "#FFFFFF"
-secondaryBackgroundColor = "#F6F7F8"
-textColor = "#232629"
-font = "sans serif"
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+headingFont = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+codeFont = "JetBrains Mono:https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap"
+baseFontSize = 15
+baseRadius = "0.75rem"
+buttonRadius = "0.6rem"
+showWidgetBorder = true
+headingFontWeights = [700, 650, 600, 600, 600, 600]
+metricValueFontWeight = 650
+chartCategoricalColors = ["#4f46e5", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17"]
+
+[theme.light]
+primaryColor = "#4f46e5"
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#f4f5f9"
+textColor = "#1e2130"
+borderColor = "#e4e6ee"
+dataframeHeaderBackgroundColor = "#f7f8fb"
+linkColor = "#4f46e5"
+
+[theme.dark]
+primaryColor = "#8b8cf8"
+backgroundColor = "#0f1117"
+secondaryBackgroundColor = "#1a1d27"
+textColor = "#e6e8ef"
+borderColor = "#2a2e3b"
+dataframeHeaderBackgroundColor = "#161922"
+linkColor = "#a5a6fb"
 
 [client]
 toolbarMode = "minimal"
