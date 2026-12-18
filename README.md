@@ -77,9 +77,9 @@ résultats, les tags les plus suggérés, et un bouton pour télécharger le CSV
 - indicateurs de la version en production (micro-F1, macro-F1, rappel@3, tags par question, taille) ;
 - registre des versions : variables, C, seuil, micro-F1 de validation et de test, commit, date ;
   la règle de mise en production est rappelée dans un encadré dépliable ;
-- comparaison sur le jeu de test de la baseline, des 4 versions et de BERT, métrique au choix,
-  en graphique ou en tableau ;
-- pourquoi TF-IDF plutôt que BERT en production (qualité, taille, déploiement) ;
+- « Quelle version retrouve le mieux les bons tags ? » : les 4 versions comparées sur les 826 questions
+  de test, encadrées par une baseline naïve et BERT ; score au choix (score global, score par tag,
+  justesse et couverture du top 3) avec son explication, en graphique ou en tableau, et une conclusion ;
 - F1, précision et rappel par tag pour la version choisie, avec une recherche.
 
 ![Page Modèles](docs/modeles.png)

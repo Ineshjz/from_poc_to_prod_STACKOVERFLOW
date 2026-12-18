@@ -172,7 +172,7 @@ def scores_chart(top_k, threshold):
     order = list(df.tag)
     base = alt.Chart(df).encode(
         y=alt.Y("tag:N", sort=order, title=None, axis=alt.Axis(labelFontSize=13, labelFont="JetBrains Mono",
-                                                                labelLimit=220,
+                                                                labelLimit=220, minExtent=150,
                                                                 ticks=False, domain=False)),
         x=alt.X("score:Q", scale=alt.Scale(domain=[0, 1]), title=None,
                 axis=alt.Axis(format="%", tickCount=5, grid=True, gridOpacity=.35, domain=False)),
@@ -301,30 +301,41 @@ def page_csv():
 
 # ---------- Page 3 : registre et performances ----------
 
+COMPARE = {  # métrique -> (nom simple, explication)
+    "micro_f1": ("Score global", "Score principal (micro-F1) : combine la justesse des tags suggérés et la part des "
+                 "vrais tags retrouvés, sur l'ensemble des questions."),
+    "macro_f1": ("Score par tag", "Même score calculé tag par tag puis moyenné (macro-F1) : un tag rare compte "
+                 "autant qu'un tag fréquent."),
+    "precision@3": ("Justesse du top 3", "Parmi les 3 tags les mieux classés par le modèle, part de tags corrects."),
+    "recall@3": ("Couverture du top 3", "Part des vrais tags de la question qui figurent dans les 3 tags les mieux "
+                 "classés."),
+}
+KINDS = ["En production", "Autres versions", "Points de comparaison"]
+
+
 def comparison_rows(registry):
-    """Baseline, versions du registre et BERT, sur le même jeu de test."""
+    """Baseline, versions du registre et BERT, évalués sur le même jeu de test."""
     rows = []
     baseline = load_reference("results_tfidf.json", "baseline")
     if baseline:
-        rows.append({"Modèle": "Baseline", "kind": "référence", **baseline})
+        rows.append({"Modèle": "Baseline (3 tags les + fréquents)", "kind": KINDS[2], **baseline})
     for v in registry["versions"]:
-        rows.append({"Modèle": v["version"], "kind": "production" if v["production"] else "version",
-                     **v["metrics_test"]})
+        rows.append({"Modèle": version_label(v["version"], registry),
+                     "kind": KINDS[0] if v["production"] else KINDS[1], **v["metrics_test"]})
     bert = load_reference("results_bert.json", "bert")
     if bert:
-        rows.append({"Modèle": "BERT", "kind": "référence", **bert})
+        rows.append({"Modèle": "BERT (non déployé)", "kind": KINDS[2], **bert})
     return pd.DataFrame(rows)
 
 
 def comparison_chart(df, metric):
-    colors = alt.Scale(domain=["production", "version", "référence"], range=[PRIMARY, MUTED, REFERENCE])
+    colors = alt.Scale(domain=KINDS, range=[PRIMARY, MUTED, REFERENCE])
     base = alt.Chart(df).encode(
         y=alt.Y("Modèle:N", sort=list(df["Modèle"]), title=None,
-                axis=alt.Axis(labelFontSize=13, ticks=False, domain=False)),
+                axis=alt.Axis(labelFontSize=13, ticks=False, domain=False, labelLimit=260, minExtent=230)),
         x=alt.X(f"{metric}:Q", scale=alt.Scale(domain=[0, 1]), title=None,
                 axis=alt.Axis(format="%", tickCount=5, gridOpacity=.35, domain=False)),
-        tooltip=["Modèle:N", alt.Tooltip("kind:N", title="Type"),
-                 alt.Tooltip(f"{metric}:Q", title=METRICS[metric], format=".3f")])
+        tooltip=["Modèle:N", alt.Tooltip(f"{metric}:Q", title=COMPARE[metric][0], format=".3f")])
     bars = base.mark_bar(cornerRadiusEnd=4, height=18).encode(
         color=alt.Color("kind:N", scale=colors, legend=alt.Legend(orient="top", title=None)))
     labels = base.mark_text(align="left", dx=5, fontSize=12, color=ink()[0]).encode(
@@ -379,44 +390,33 @@ def page_models():
             "de tags, on retient le meilleur micro-F1 de validation. Un léger écart de classement sur le test "
             "(quelques millièmes) relève du bruit statistique sur 826 questions.")
 
-    st.markdown("#### Comparaison sur le jeu de test")
+    st.markdown("#### Quelle version retrouve le mieux les bons tags ?")
     df = comparison_rows(registry)
-    metric = st.segmented_control("Métrique", list(METRICS), default="micro_f1", format_func=METRICS.get,
-                                  label_visibility="collapsed", key="cmp_metric") or "micro_f1"
+    n_test = prod["data"]["n_test"]
+    st.markdown(f"Chaque modèle a suggéré des tags pour **{n_test} questions qu'il n'a jamais vues** pendant "
+                "l'entraînement ; on compare ses suggestions aux vrais tags. **Plus la barre est longue, meilleur "
+                "est le modèle.** Deux points de comparaison encadrent nos versions : une baseline naïve (toujours "
+                "les 3 tags les plus fréquents) et BERT, un modèle de langue bien plus lourd (notebook 02).")
+    metric = st.segmented_control("Score affiché", list(COMPARE), default="micro_f1",
+                                  format_func=lambda m: COMPARE[m][0], key="cmp_metric") or "micro_f1"
+    st.caption(COMPARE[metric][1])
     tab_chart, tab_table = st.tabs([":material/bar_chart: Graphique", ":material/table: Tableau"])
     with tab_chart:
         st.altair_chart(comparison_chart(df, metric), width="stretch")
-        st.caption("Baseline = toujours les 3 tags les plus fréquents · BERT = bert-base-uncased fine-tuné "
-                   "(notebook 02, non déployé).")
     with tab_table:
-        st.dataframe(df.drop(columns="kind").set_index("Modèle")
-                     .rename(columns={**METRICS, "hamming_loss": "Hamming loss ↓"}).round(4), width="stretch")
-    with st.expander("Que mesurent ces métriques ?", icon=":material/help:"):
-        st.markdown(
-            "- **Micro-F1** : F1 sur l'ensemble des couples (question, tag) ; dominé par les tags fréquents.\n"
-            "- **Macro-F1** : moyenne des F1 par tag ; chaque tag compte autant, même les rares.\n"
-            "- **Précision@3 / Rappel@3** : parmi les 3 tags les mieux classés, part de bons tags / part des vrais "
-            "tags retrouvés (indépendant du seuil).\n"
-            "- **Hamming loss** : proportion de décisions tag par tag erronées (plus bas = mieux).")
-
-    bert = load_reference("results_bert.json", "bert")
-    if bert:
-        st.markdown("#### Pourquoi TF-IDF en production plutôt que BERT ?")
-        cards = st.columns(3)
-        facts = [
-            ("Qualité équivalente", f"{prod['metrics_test']['micro_f1']:.3f} vs {bert['micro_f1']:.3f}",
-             f"Micro-F1 TF-IDF vs BERT. Macro-F1 meilleur pour TF-IDF ({prod['metrics_test']['macro_f1']:.3f} vs "
-             f"{bert['macro_f1']:.3f}) : il gère mieux les tags rares."),
-            ("17× plus léger", f"{prod['model_size_mb']:.0f} Mo vs {bert['model_size_mb']} Mo",
-             f"Inférence sur CPU en quelques ms ; entraînement en {fmt_duration(prod['train_seconds'])} "
-             "sans GPU (BERT : GPU T4 sur Colab)."),
-            ("Déployable gratuitement", "512 Mo de RAM",
-             "BERT ne tient pas dans la mémoire du plan gratuit Render ; les 4 versions TF-IDF, si."),
-        ]
-        for col, (title, big, txt) in zip(cards, facts):
-            with col.container(border=True, height="stretch"):
-                st.markdown(f"<div class='label'>{title}</div><div class='big'>{big}</div>", unsafe_allow_html=True)
-                st.caption(txt)
+        cols = {**{m: c[0] for m, c in COMPARE.items()}, "hamming_loss": "Taux d'erreur tag par tag ↓"}
+        st.dataframe(df.set_index("Modèle")[list(cols)].rename(columns=cols).round(3), width="stretch")
+    ours = df[df.kind != KINDS[2]][metric]
+    refs = dict(zip(df["Modèle"], df[metric]))
+    base_v, bert_v = refs.get("Baseline (3 tags les + fréquents)"), refs.get("BERT (non déployé)")
+    msg = f"**À retenir** : nos 4 versions obtiennent entre {ours.min():.3f} et {ours.max():.3f}"
+    if base_v is not None:
+        msg += f", très au-dessus de la baseline ({base_v:.3f})"
+    if bert_v is not None:
+        msg += f", et au niveau de BERT ({bert_v:.3f})"
+    msg += (". Les écarts entre versions sont faibles : la version en production n'est pas choisie sur ce "
+            "graphique mais sur un jeu de validation séparé (voir la règle plus haut).")
+    st.info(msg, icon=":material/lightbulb:")
 
     st.markdown("#### Détail par tag")
     c1, c2 = st.columns([1, 2])
