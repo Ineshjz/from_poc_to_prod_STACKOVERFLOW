@@ -43,6 +43,12 @@ Routes de l'API :
   champ optionnel `model_version` (défaut : production)
 - `POST /predict/csv` : batch, CSV avec une colonne `title` (exemple : `examples/questions.csv`) ;
   renvoie le CSV avec les colonnes `suggested_tags` et `top_5`.
+- `POST /train` : entraîne une nouvelle version en arrière-plan, ex. `{"features": "word", "C": 0.5,
+  "threshold": "auto"}` (`features` : `word+char`, `char` ou `word` ; `threshold` : `"auto"` ou un nombre
+  entre 0.05 et 0.95). Répond 202 avec un `job_id` ; 409 si un entraînement tourne déjà ou si 5 versions
+  personnalisées existent.
+- `GET /train/{job_id}` : avancement (`progress` de 0 à 1, étape, durée) ; `GET /train` : dernier entraînement
+- `DELETE /models/{version}` : supprime une version personnalisée (les versions v1 à v4 sont protégées)
 
 ```bash
 curl -F "file=@examples/questions.csv" http://localhost:8000/predict/csv -o questions_tags.csv
@@ -50,8 +56,8 @@ curl -F "file=@examples/questions.csv" http://localhost:8000/predict/csv -o ques
 
 ## Interface
 
-Interface Streamlit (`app/streamlit_app.py`) en trois pages, avec une barre de navigation en haut.
-L'en-tête, commun aux trois pages, affiche l'état de l'API et un menu de **version du modèle** :
+Interface Streamlit (`app/streamlit_app.py`) en quatre pages, avec une barre de navigation en haut.
+L'en-tête, commun aux pages, affiche l'état de l'API et un menu de **version du modèle** :
 toutes les prédictions utilisent la version choisie (production par défaut). Chaque version y est décrite
 en une ligne : ce qui change, son seuil et son micro-F1 de validation.
 
@@ -73,11 +79,22 @@ résultats, les tags les plus suggérés, et un bouton pour télécharger le CSV
 
 ![Page Fichier CSV](docs/fichier_csv.png)
 
-**Modèles** : la version en production et ses scores sur le test (micro-F1, macro-F1, tags suggérés par
-question), le tableau des 4 versions (ce qui change, seuil, micro-F1 en validation et en test) avec la règle
-de choix de la production, et une comparaison du micro-F1 avec la baseline et BERT.
+**Modèles** : la version en production, puis le tableau de toutes les versions avec toutes leurs
+métriques (micro-F1 de validation ; micro-F1, macro-F1, précision@3, rappel@3 et tags par question sur le
+test). La section **Comparer deux versions** met côte à côte deux versions choisies : paramètres, graphique
+des métriques, écarts de B par rapport à A, et les tags que chacune suggère pour une même question.
+Enfin, le micro-F1 de toutes les versions face à la baseline et à BERT.
 
 ![Page Modèles](docs/modeles.png)
+
+**Entraîner** : choisir les paramètres (variables lues dans le titre, régularisation C, seuil automatique
+ou manuel, commentaire), puis lancer. Une barre de progression suit l'entraînement, qui reprend la
+procédure de `train.py` : entraînement sur le train et évaluation sur la validation (calcul du seuil s'il est
+automatique), puis réentraînement sur train + validation et évaluation sur le test. La nouvelle version
+(v5, v6…) apparaît alors dans le menu des versions et sur la page Modèles, avec ses écarts par rapport à
+la production. La production ne change pas. Les versions personnalisées peuvent être supprimées.
+Elles sont enregistrées dans `models/custom/` (ignoré par git). Sur Render, le disque n'est pas persistant :
+elles disparaissent au redémarrage du service (mise en veille après 15 min sans visite).
 
 ## Versioning du modèle
 
@@ -105,7 +122,8 @@ qu'une fois ; les 4 versions tiennent dans ~320 Mo de RAM.
 
 Les modèles sont versionnés dans git (26 Mo par version) : Render les charge tels quels, sans ré-entraîner.
 Pour publier une nouvelle version : l'ajouter dans `VERSIONS`, changer `PRODUCTION` si besoin,
-lancer `python train.py` en local, puis committer `models/` et pousser.
+lancer `python train.py` en local, puis committer `models/` et pousser. `train.py` et la route `/train`
+partagent le même code d'entraînement (`src/training.py`).
 `requirements-app.txt` fige les versions (notamment scikit-learn) avec lesquelles les modèles ont été sérialisés.
 BERT (`02_bert.ipynb`, micro-F1 0.567, macro-F1 0.481) sert de référence : 440 Mo, il ne tient pas
 dans la RAM du plan gratuit Render. Ses métriques sont dans `artifacts/results_bert.json`.

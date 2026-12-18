@@ -1,12 +1,20 @@
 """Registre des versions du modèle.
 
-Arborescence :
-    models/registry.json          {"production": "v2", "versions": ["v1", "v2", "v3", "v4"]}
-    models/<version>/model.joblib poids du modèle (identiques entre versions qui ne diffèrent que par le seuil)
-    models/<version>/metadata.json date, commit, données, hyperparamètres, métriques de test
+Versions de référence (versionnées dans git, produites par train.py) :
+    models/registry.json           {"production": "v2", "versions": ["v1", "v2", "v3", "v4"]}
+    models/<version>/model.joblib  poids du modèle (identiques entre versions qui ne diffèrent que par le seuil)
+    models/<version>/metadata.json date, commit, données, hyperparamètres, métriques de validation et de test
+Versions entraînées depuis l'interface (API /train) : même format, dans un dossier séparé (custom_dir),
+non versionné.
+
+Pour tenir dans peu de mémoire, seuls les poids de la production et des dernières versions utilisées
+restent chargés ; les autres sont rechargés depuis le disque à la demande.
 """
 import hashlib
 import json
+import shutil
+import threading
+from collections import OrderedDict
 from pathlib import Path
 
 from src.tagger import TagSuggester
@@ -30,31 +38,85 @@ def write_registry(models_dir, versions, production):
     path.write_text(json.dumps({"production": production, "versions": sorted(versions)}, indent=2), encoding="utf-8")
 
 
-class Registry:
-    """Toutes les versions chargées en mémoire, avec leurs métadonnées."""
+def file_digest(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
-    def __init__(self, models_dir):
-        models_dir = Path(models_dir)
-        path = models_dir / REGISTRY_FILE
+
+class Registry:
+    def __init__(self, models_dir, custom_dir=None, max_loaded=2):
+        self.models_dir = Path(models_dir)
+        self.custom_dir = Path(custom_dir) if custom_dir else None
+        self.max_loaded = max_loaded
+        path = self.models_dir / REGISTRY_FILE
         if not path.exists():
             raise FileNotFoundError(f"Registre introuvable : {path}. Lancer d'abord `python train.py`.")
         info = json.loads(path.read_text(encoding="utf-8"))
         self.production = info["production"]
-        self.models, self.metadata = {}, {}
-        loaded = {}  # sha256 du fichier -> modèle : des poids identiques ne sont chargés qu'une fois
+        self.metadata, self.paths, self.digests = {}, {}, {}
+        self._weights = OrderedDict()  # sha256 des poids -> TagSuggester chargé (cache LRU)
+        self._lock = threading.RLock()
         for v in info["versions"]:
-            meta = json.loads((models_dir / v / "metadata.json").read_text(encoding="utf-8"))
-            path = models_dir / v / "model.joblib"
-            digest = hashlib.sha256(path.read_bytes()).hexdigest()
-            threshold = meta["hyperparameters"]["threshold"]
-            if digest not in loaded:
-                loaded[digest] = TagSuggester.load(path, threshold)
-            self.models[v] = loaded[digest].with_threshold(threshold)
-            self.metadata[v] = {**meta, "weights_sha256": digest[:12]}
+            self._register(v, self.models_dir / v, custom=False)
+        if self.custom_dir and self.custom_dir.exists():
+            for vdir in sorted(self.custom_dir.iterdir(), key=lambda d: self._number(d.name)):
+                if (vdir / "metadata.json").exists():
+                    self._register(vdir.name, vdir, custom=True)
+        self.get()  # la production est chargée dès le démarrage
+
+    @staticmethod
+    def _number(version):
+        return int(version[1:]) if version[1:].isdigit() else 0
+
+    def _register(self, version, vdir, custom):
+        meta = json.loads((vdir / "metadata.json").read_text(encoding="utf-8"))
+        self.paths[version] = vdir / "model.joblib"
+        self.digests[version] = file_digest(self.paths[version])
+        self.metadata[version] = {**meta, "weights_sha256": self.digests[version][:12], "custom": custom}
 
     @property
     def versions(self):
-        return list(self.models)
+        return list(self.metadata)
+
+    def is_custom(self, version):
+        return self.metadata[version]["custom"]
+
+    def next_version(self):
+        return f"v{max(self._number(v) for v in self.versions) + 1}"
 
     def get(self, version=None):
-        return self.models[version or self.production]
+        """Modèle d'une version (poids chargés à la demande, seuil de la version)."""
+        version = version or self.production
+        with self._lock:
+            digest = self.digests[version]
+            threshold = self.metadata[version]["hyperparameters"]["threshold"]
+            if digest in self._weights:
+                self._weights.move_to_end(digest)
+            else:
+                self._weights[digest] = TagSuggester.load(self.paths[version], threshold)
+                self._evict()
+            return self._weights[digest].with_threshold(threshold)
+
+    def _evict(self):
+        keep = self.digests[self.production]
+        while len(self._weights) > self.max_loaded:
+            oldest = next(d for d in self._weights if d != keep)
+            del self._weights[oldest]
+
+    def add(self, version, model, metadata):
+        """Enregistre une version entraînée depuis l'interface (dossier custom_dir)."""
+        with self._lock:
+            meta = save_version(self.custom_dir, version, model, metadata)
+            self._register(version, self.custom_dir / version, custom=True)
+            self._weights[self.digests[version]] = model
+            self._evict()
+            return meta
+
+    def delete(self, version):
+        with self._lock:
+            if not self.is_custom(version):
+                raise ValueError("Seules les versions entraînées depuis l'interface peuvent être supprimées")
+            digest = self.digests.pop(version)
+            del self.metadata[version], self.paths[version]
+            if digest not in self.digests.values():
+                self._weights.pop(digest, None)
+            shutil.rmtree(self.custom_dir / version, ignore_errors=True)

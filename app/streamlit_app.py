@@ -7,6 +7,7 @@ import html
 import io
 import json
 import os
+import time
 from pathlib import Path
 
 import altair as alt
@@ -27,6 +28,7 @@ EXAMPLES = [
 MIN_OTHER_SCORE = 0.35   # en dessous, un tag candidat n'est pas proposé comme « autre piste »
 METRICS = {"micro_f1": "Micro-F1", "macro_f1": "Macro-F1", "precision@3": "Précision@3", "recall@3": "Rappel@3"}
 PRIMARY, MUTED, REFERENCE = "#4f46e5", "#94a3b8", "#cbd5e1"
+FEATURE_LABELS = {"word+char": "mots + caractères", "char": "caractères seuls", "word": "mots seuls"}
 
 CSS = """
 <style>
@@ -104,6 +106,17 @@ def ink():
     return ("#e6e8ef", "#a5a6fb") if dark else ("#1e2130", PRIMARY)
 
 
+def pair_colors():
+    """Couleurs des versions A et B (paire validée pour les daltonismes, dans chaque thème)."""
+    dark = getattr(st.context, "theme", None) is not None and st.context.theme.type == "dark"
+    return ("#8b8cf8", "#e76624") if dark else ("#4f46e5", "#f47230")
+
+
+def fmt_elapsed(seconds):
+    seconds = int(seconds or 0)
+    return f"{seconds} s" if seconds < 60 else f"{seconds // 60} min {seconds % 60:02d} s"
+
+
 CHANGES = {  # ce qui distingue chaque version, en une ligne
     "v1": "Modèle du notebook 01",
     "v2": "Seuil abaissé pour suggérer plus de tags",
@@ -113,6 +126,9 @@ CHANGES = {  # ce qui distingue chaque version, en une ligne
 
 
 def version_change(v):
+    if v.get("custom"):
+        hp = v["hyperparameters"]
+        return f"Personnalisée : {FEATURE_LABELS.get(hp['features'], hp['features'])}, C = {hp['C']:g}"
     return CHANGES.get(v["version"], v["description"])
 
 
@@ -295,9 +311,10 @@ def page_csv():
         ).properties(height=28 * len(top) + 10), width="stretch")
 
 
-# ---------- Page 3 : registre et performances ----------
+# ---------- Page 3 : registre, métriques et comparaison ----------
 
 KINDS = ["En production", "Autres versions", "Références"]
+SCORES = {"micro_f1": "Micro-F1", "macro_f1": "Macro-F1", "precision@3": "Précision@3", "recall@3": "Rappel@3"}
 
 
 def comparison_rows(registry):
@@ -330,6 +347,76 @@ def comparison_chart(df):
     return (bars + labels).properties(height=36 * len(df) + 30)
 
 
+def pair_chart(a, b, meta):
+    """Métriques de test des versions A et B, côte à côte."""
+    df = pd.DataFrame([{"Métrique": SCORES[m], "Version": v, "Score": meta[v]["metrics_test"][m]}
+                       for m in SCORES for v in (a, b)])
+    base = alt.Chart(df).encode(
+        x=alt.X("Métrique:N", sort=list(SCORES.values()), title=None,
+                axis=alt.Axis(labelAngle=0, labelFontSize=13, ticks=False, domain=False)),
+        xOffset=alt.XOffset("Version:N", sort=[a, b]),
+        y=alt.Y("Score:Q", scale=alt.Scale(domain=[0, 1]), title=None,
+                axis=alt.Axis(format="%", tickCount=5, gridOpacity=.35, domain=False)),
+        tooltip=["Version:N", "Métrique:N", alt.Tooltip("Score:Q", format=".3f")])
+    bars = base.mark_bar(cornerRadiusTopLeft=4, cornerRadiusTopRight=4, width=28).encode(
+        color=alt.Color("Version:N", sort=[a, b], title=None, legend=alt.Legend(orient="top"),
+                        scale=alt.Scale(domain=[a, b], range=list(pair_colors()))))
+    labels = base.mark_text(dy=-7, fontSize=11, color=ink()[0]).encode(text=alt.Text("Score:Q", format=".3f"))
+    return (bars + labels).properties(height=300)
+
+
+def compare_versions(registry):
+    meta = {v["version"]: v for v in registry["versions"]}
+    names = list(meta)
+    prod = registry["production"]
+    customs = [v for v in names if meta[v].get("custom")]
+    default_b = customs[-1] if customs else next((v for v in reversed(names) if v != prod), prod)
+    c1, c2 = st.columns(2)
+    a = c1.selectbox("Version A", names, index=names.index(prod), key="cmp_a",
+                     format_func=lambda v: f"{version_label(v, registry)} — {version_change(meta[v])}")
+    b = c2.selectbox("Version B", names, index=names.index(default_b), key="cmp_b",
+                     format_func=lambda v: f"{version_label(v, registry)} — {version_change(meta[v])}")
+    if a == b:
+        st.info("Choisissez deux versions différentes.", icon=":material/compare_arrows:")
+        return
+    A, B = meta[a], meta[b]
+
+    def params(v):
+        hp = v["hyperparameters"]
+        mode = "auto" if hp.get("threshold_mode", "manual" if v["version"] == "v1" else "tuned") == "tuned" \
+            else "manuel"
+        return [FEATURE_LABELS.get(hp.get("features", "word+char"), "?"), f"{hp['C']:g}",
+                f"{hp['threshold']:g} ({mode})", f"{v['metrics_val']['micro_f1']:.3f}"]
+
+    left, right = st.columns([2, 3], gap="large")
+    with left:
+        st.markdown("**Paramètres**")
+        st.dataframe(pd.DataFrame({"": ["Variables", "Régularisation C", "Seuil", "Micro-F1 validation"],
+                                   a: params(A), b: params(B)}), hide_index=True, width="stretch")
+        st.caption("Seuil auto : recalé sur la validation. Manuel : fixé à la main.")
+    with right:
+        st.markdown("**Métriques sur le test**")
+        st.altair_chart(pair_chart(a, b, meta), width="stretch")
+    st.markdown(f"**Écart de {b} par rapport à {a}** (test)")
+    tiles = st.columns(5)
+    for col, (m, label) in zip(tiles, list(SCORES.items()) + [("tags_per_post", "Tags / question")]):
+        va, vb = A["metrics_test"][m], B["metrics_test"][m]
+        col.metric(label, f"{vb:.3f}", delta=f"{vb - va:+.3f}", border=True,
+                   delta_color="off" if m == "tags_per_post" else "normal", help=f"{a} : {va:.3f}")
+
+    q = st.text_input("Tester les deux versions sur une question", value=EXAMPLES[0], key="cmp_q")
+    if q.strip():
+        cols = st.columns(2)
+        for col, v in zip(cols, (a, b)):
+            r = call_api("POST", "/predict", json={"title": q, "top_k": 5, "model_version": v})
+            if r:
+                res = r.json()
+                score = {t["tag"]: t["score"] for t in res["top_k"]}
+                with col.container(border=True):
+                    st.markdown(f"**{version_label(v, registry)}** · seuil {res['threshold']:g}")
+                    st.markdown(chips([(t, score[t]) for t in res["tags"]]), unsafe_allow_html=True)
+
+
 def page_models():
     registry = fetch_registry()
     if registry is None:
@@ -339,7 +426,7 @@ def page_models():
     prod = next(v for v in versions if v["production"])
     n_test = prod["data"]["n_test"]
     st.markdown("<div class='hero-title'>Modèles</div>"
-                f"<div class='hero-sub'>{len(versions)} versions entraînées et évaluées sur les mêmes "
+                f"<div class='hero-sub'>{len(versions)} versions, toutes évaluées sur les mêmes "
                 f"{n_test} questions de test.</div>", unsafe_allow_html=True)
 
     st.markdown(f"#### En production : {prod['version']}")
@@ -348,23 +435,142 @@ def page_models():
     k[1].metric("Macro-F1 (test)", f"{prod['metrics_test']['macro_f1']:.3f}", border=True)
     k[2].metric("Tags suggérés / question", f"{prod['metrics_test']['tags_per_post']:.2f}", border=True)
 
-    st.markdown("#### Versions")
+    st.markdown("#### Toutes les versions")
+    fmt3 = st.column_config.NumberColumn(format="%.3f")
     st.dataframe(pd.DataFrame([{
         "Version": version_label(v["version"], registry), "Ce qui change": version_change(v),
         "Seuil": v["hyperparameters"]["threshold"],
-        "Micro-F1 validation": v.get("metrics_val", {}).get("micro_f1"),
-        "Micro-F1 test": v["metrics_test"]["micro_f1"],
+        "Micro-F1 val": v.get("metrics_val", {}).get("micro_f1"),
+        **{label: v["metrics_test"][m] for m, label in SCORES.items()},
+        "Tags/q.": v["metrics_test"]["tags_per_post"],
     } for v in versions]), hide_index=True, width="stretch", column_config={
-        "Micro-F1 validation": st.column_config.NumberColumn(format="%.3f"),
-        "Micro-F1 test": st.column_config.NumberColumn(format="%.3f"),
-    })
-    st.caption("La version en production est choisie sur la validation : meilleur micro-F1 parmi les versions "
-               "qui suggèrent un nombre réaliste de tags (v2, v3, v4). Le test ne sert qu'à la mesure finale.")
+        "Micro-F1 val": fmt3, **{label: fmt3 for label in SCORES.values()},
+        "Tags/q.": st.column_config.NumberColumn(format="%.2f", help="Tags suggérés par question")})
+    st.caption("Colonnes sans « val » : mesurées sur le test. Tags/q. : tags suggérés par question. La production est choisie sur la validation (micro-F1), parmi les versions qui suggèrent un nombre "
+               "réaliste de tags ; le test ne sert qu'à la mesure finale. Nouvelles versions : page Entraîner.")
 
-    st.markdown("#### Comparaison (micro-F1 sur le test)")
+    st.markdown("#### Comparer deux versions")
+    compare_versions(registry)
+
+    st.markdown("#### Toutes les versions face aux références (micro-F1 sur le test)")
     st.altair_chart(comparison_chart(comparison_rows(registry)), width="stretch")
     st.caption("Baseline : suggère toujours les 3 tags les plus fréquents. BERT : modèle fine-tuné dans le "
                "notebook 02, non déployé.")
+
+
+# ---------- Page 4 : entraîner une nouvelle version ----------
+
+def latest_job():
+    try:
+        r = requests.get(f"{API_URL}/train", timeout=30)
+        return r.json() if r.ok else None
+    except requests.RequestException:
+        return None
+
+
+def follow_training(job):
+    """Barre de progression : interroge l'API chaque seconde jusqu'à la fin de l'entraînement."""
+    bar = st.progress(job["progress"], text=f"{job['step']} · {fmt_elapsed(job['elapsed'])}")
+    while job["status"] == "running":
+        time.sleep(1)
+        try:
+            job = requests.get(f"{API_URL}/train/{job['job_id']}", timeout=30).json()
+        except requests.RequestException:
+            continue
+        bar.progress(min(job["progress"], 1.0),
+                     text=f"{job['version']} · {job['step']} · {fmt_elapsed(job['elapsed'])}")
+    fetch_registry.clear()
+    st.rerun()  # la nouvelle version apparaît dans le menu de l'en-tête
+
+
+def use_version(v):
+    st.session_state.model_version = v
+
+
+def delete_version(v):
+    requests.delete(f"{API_URL}/models/{v}", timeout=30)
+    fetch_registry.clear()
+
+
+def page_train():
+    registry = fetch_registry()
+    st.markdown("<div class='hero-title'>Entraîner une nouvelle version</div>"
+                "<div class='hero-sub'>Choisissez les paramètres : le modèle est réentraîné avec la même procédure "
+                "que les versions de référence, puis ajouté à la liste des modèles.</div>", unsafe_allow_html=True)
+    if registry is None:
+        st.error("L'API ne répond pas.", icon=":material/cloud_off:")
+        return
+    meta = {v["version"]: v for v in registry["versions"]}
+    prod = meta[registry["production"]]
+    job = latest_job()
+    running = bool(job and job["status"] == "running")
+
+    left, right = st.columns([3, 2], gap="large")
+    with left.container(border=True):
+        st.markdown("**Paramètres**")
+        features = st.radio("Variables : ce que le modèle lit dans le titre", list(FEATURE_LABELS), key="tr_features",
+                            format_func=lambda f: FEATURE_LABELS[f].capitalize(),
+                            captions=["Comme la production", "Morceaux de 2 à 5 lettres",
+                                      "Mots et paires de mots — entraînement le plus rapide"])
+        C = st.select_slider("Régularisation C", options=[0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0], value=0.25,
+                             key="tr_C", help="Plus C est petit, plus le modèle est prudent. Production : "
+                                              f"{prod['hyperparameters']['C']:g}.")
+        auto = st.toggle("Seuil automatique (recalé sur la validation)", value=True, key="tr_auto",
+                         help="Choisit le seuil pour que le modèle suggère autant de tags que les vraies questions.")
+        threshold = "auto" if auto else st.slider(
+            "Seuil de décision", 0.10, 0.90, 0.50, 0.025, key="tr_thr",
+            help="Probabilité minimale pour suggérer un tag : plus bas = plus de tags suggérés.")
+        note = st.text_input("Commentaire (facultatif)", max_chars=120, key="tr_note")
+        start = st.button("Lancer l'entraînement", type="primary", icon=":material/model_training:",
+                          disabled=running, width="stretch")
+    with right.container(border=True):
+        st.markdown("**Comment ça se passe ?**")
+        for i, txt in enumerate([
+                "Entraînement sur le train, évaluation sur la validation (et calcul du seuil s'il est automatique).",
+                f"Réentraînement sur train + validation, évaluation sur les {prod['data']['n_test']} questions de test.",
+                "La version apparaît dans le menu des modèles. La production ne change pas."], 1):
+            st.markdown(f"<div class='step'><span class='n'>{i}</span><span>{txt}</span></div>",
+                        unsafe_allow_html=True)
+        st.caption("Durée : environ 1 min en local, plusieurs minutes sur le serveur gratuit. Sur l'hébergement "
+                   "gratuit, les versions créées ici sont effacées quand le serveur redémarre (après 15 min sans "
+                   "visite).")
+
+    if start:
+        r = call_api("POST", "/train", json={"features": features, "C": C, "threshold": threshold,
+                                              "note": note.strip() or None})
+        if r is not None:
+            st.rerun()  # réaffiche la page avec le bouton désactivé, puis suit l'entraînement
+    if job and job["status"] == "running":
+        follow_training(job)
+    elif job and job["status"] == "error":
+        st.error(f"L'entraînement de {job['version']} a échoué : {job['error']}", icon=":material/error:")
+    elif job and job["status"] == "done" and job["version"] in meta:
+        v = meta[job["version"]]
+        with st.container(border=True):
+            st.success(f"Version **{v['version']}** créée en {fmt_elapsed(job['elapsed'])} : elle est disponible "
+                       "dans le menu des modèles.", icon=":material/check_circle:")
+            st.markdown(f"**Résultats de {v['version']}** (écart par rapport à la production "
+                        f"{prod['version']})")
+            k = st.columns(3)
+            for col, (m, label, src) in zip(k, [("micro_f1", "Micro-F1 validation", "metrics_val"),
+                                                ("micro_f1", "Micro-F1 test", "metrics_test"),
+                                                ("tags_per_post", "Tags / question (test)", "metrics_test")]):
+                val, ref = v[src][m], prod[src][m]
+                col.metric(label, f"{val:.3f}", delta=f"{val - ref:+.3f}", border=True,
+                           delta_color="off" if m == "tags_per_post" else "normal")
+            st.button(f"Utiliser {v['version']} pour les prédictions", on_click=use_version, args=(v["version"],),
+                      icon=":material/check:")
+
+    customs = [v for v in registry["versions"] if v.get("custom")]
+    if customs:
+        st.markdown("#### Versions personnalisées")
+        for v in customs:
+            c1, c2, c3 = st.columns([1, 4, 1], vertical_alignment="center")
+            c1.markdown(f"**{v['version']}**")
+            c2.caption(f"{version_change(v)} · seuil {v['hyperparameters']['threshold']:g} · micro-F1 val "
+                       f"{v['metrics_val']['micro_f1']:.3f} · test {v['metrics_test']['micro_f1']:.3f}")
+            c3.button("Supprimer", key=f"del_{v['version']}", on_click=delete_version, args=(v["version"],),
+                      icon=":material/delete:", disabled=running, width="stretch")
 
 
 # ---------- Application ----------
@@ -375,6 +581,7 @@ nav = st.navigation([
     st.Page(page_single, title="Suggérer", icon=":material/auto_awesome:", default=True, url_path="suggerer"),
     st.Page(page_csv, title="Fichier CSV", icon=":material/upload_file:", url_path="csv"),
     st.Page(page_models, title="Modèles", icon=":material/monitoring:", url_path="modeles"),
+    st.Page(page_train, title="Entraîner", icon=":material/model_training:", url_path="entrainer"),
 ], position="top")
 header(fetch_registry())
 st.divider()

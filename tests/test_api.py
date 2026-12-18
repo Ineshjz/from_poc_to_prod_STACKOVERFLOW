@@ -116,3 +116,42 @@ def test_predict_csv_model_version(client):
 @pytest.mark.parametrize("content", ["question,auteur\nhello,bob\n", "title\n", ""])
 def test_predict_csv_invalid(client, content):
     assert post_csv(client, content).status_code == 422
+
+
+def test_delete_reference_version_forbidden(client):
+    assert client.delete("/models/v1").status_code == 403
+    assert client.delete("/models/v99").status_code == 404
+
+
+@pytest.mark.parametrize("payload", [{"threshold": 1.5}, {"features": "xyz"}, {"C": 0}, {"threshold": "max"}])
+def test_train_invalid_params(client, payload):
+    assert client.post("/train", json=payload).status_code == 422
+
+
+def test_train_new_version_end_to_end(client):
+    """Entraîne une version (mots seuls, le plus rapide), l'utilise, puis la supprime."""
+    import time
+    before = client.get("/health").json()["versions"]
+    r = client.post("/train", json={"features": "word", "C": 0.5, "threshold": "auto", "note": "test"})
+    assert r.status_code == 202
+    job = r.json()
+    assert job["version"] not in before and job["status"] == "running"
+    assert client.post("/train", json={"features": "word"}).status_code == 409  # un seul entraînement à la fois
+
+    deadline = time.time() + 300
+    while job["status"] == "running" and time.time() < deadline:
+        time.sleep(1)
+        job = client.get(f"/train/{job['job_id']}").json()
+        assert 0 <= job["progress"] <= 1
+    assert job["status"] == "done", job
+
+    version = job["version"]
+    meta = client.get(f"/models/{version}").json()
+    assert meta["custom"] and meta["hyperparameters"]["features"] == "word" and meta["hyperparameters"]["C"] == 0.5
+    assert 0 < meta["metrics_val"]["micro_f1"] < 1 and 0 < meta["metrics_test"]["micro_f1"] < 1
+    pred = client.post("/predict", json={"title": "How to join two tables in MySQL with PHP", "model_version": version})
+    assert pred.status_code == 200 and pred.json()["model_version"] == version
+    assert client.get("/health").json()["production"] == "v2"  # la production ne change pas
+
+    assert client.delete(f"/models/{version}").status_code == 204
+    assert client.get(f"/models/{version}").status_code == 404

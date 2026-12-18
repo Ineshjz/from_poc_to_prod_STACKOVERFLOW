@@ -5,9 +5,12 @@ Documentation interactive : http://localhost:8000/docs
 """
 import io
 import os
+import threading
 import time
+import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Literal
 
 import pandas as pd
 from fastapi import FastAPI, File, HTTPException, Query, Response, UploadFile
@@ -15,18 +18,22 @@ from pydantic import BaseModel, Field, field_validator
 
 from src.registry import Registry
 
-MODELS_DIR = Path(os.getenv("MODELS_DIR", Path(__file__).parent.parent / "models"))
+ROOT = Path(__file__).parent.parent
+MODELS_DIR = Path(os.getenv("MODELS_DIR", ROOT / "models"))
+# Versions entraînées depuis l'interface (sur Render gratuit, ce disque est effacé au redémarrage)
+CUSTOM_MODELS_DIR = Path(os.getenv("CUSTOM_MODELS_DIR", ROOT / "models" / "custom"))
+MAX_CUSTOM_VERSIONS = 5
 registry: Registry | None = None
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global registry
-    registry = Registry(MODELS_DIR)
+    registry = Registry(MODELS_DIR, CUSTOM_MODELS_DIR)
     yield
 
 
-app = FastAPI(title="Stack Overflow Tag Suggester", version="2.0", lifespan=lifespan,
+app = FastAPI(title="Stack Overflow Tag Suggester", version="3.0", lifespan=lifespan,
               description="Suggère des tags à partir du titre d'une question (TF-IDF + régression logistique).")
 
 
@@ -60,7 +67,7 @@ class PredictResponse(BaseModel):
 
 def resolve_version(version: str | None) -> str:
     version = version or registry.production
-    if version not in registry.models:
+    if version not in registry.metadata:
         raise HTTPException(404, f"Version inconnue : {version} (disponibles : {', '.join(registry.versions)})")
     return version
 
@@ -88,6 +95,105 @@ def get_model(version: str):
     """Métadonnées complètes d'une version, dont les métriques par tag sur le jeu de test."""
     version = resolve_version(version)
     return {**summary(version), "per_tag_test": registry.metadata[version]["per_tag_test"]}
+
+
+@app.delete("/models/{version}", status_code=204, tags=["versions"])
+def delete_model(version: str):
+    """Supprime une version entraînée depuis l'interface (les versions de référence sont protégées)."""
+    version = resolve_version(version)
+    if not registry.is_custom(version):
+        raise HTTPException(403, "Les versions de référence (v1 à v4) ne peuvent pas être supprimées")
+    registry.delete(version)
+    return Response(status_code=204)
+
+
+# ---------- Entraînement depuis l'interface ----------
+
+FEATURE_LABELS = {"word+char": "mots + caractères", "char": "caractères seuls", "word": "mots seuls"}
+
+
+class TrainRequest(BaseModel):
+    features: Literal["word+char", "char", "word"] = Field("word+char", description="Variables TF-IDF")
+    C: float = Field(0.25, gt=0, le=100, description="Régularisation (plus petit = plus régularisé)")
+    threshold: Literal["auto"] | float = Field(
+        "auto", description="Seuil de décision : nombre entre 0.05 et 0.95, ou \"auto\" (recalé sur la validation)")
+    note: str | None = Field(None, max_length=120, description="Commentaire libre affiché avec la version")
+
+    @field_validator("threshold")
+    @classmethod
+    def check_threshold(cls, v):
+        if v != "auto" and not 0.05 <= v <= 0.95:
+            raise ValueError("le seuil doit être compris entre 0.05 et 0.95")
+        return v
+
+
+jobs: dict[str, dict] = {}
+_train_lock = threading.Lock()
+_dataset = None
+
+
+def run_training(job, req: TrainRequest):
+    global _dataset
+    from src.training import Dataset, train_version  # import paresseux : inutile tant qu'on n'entraîne pas
+
+    def progress(fraction, step):
+        job.update(progress=round(fraction, 3), step=step, elapsed=round(time.time() - job["started"], 1))
+
+    try:
+        progress(0.0, "Chargement des données")
+        _dataset = _dataset or Dataset()
+        auto = req.threshold == "auto"
+        desc = (f"Entraînée depuis l'interface : {FEATURE_LABELS[req.features]}, C = {req.C:g}, "
+                f"seuil {'recalé sur la validation' if auto else f'{req.threshold:g}'}")
+        spec = {"description": desc + (f" — {req.note}" if req.note else ""), "features": req.features,
+                "C": req.C, "threshold": "tuned" if auto else req.threshold}
+        model, meta = train_version(_dataset, spec, progress=progress)
+        progress(0.99, "Enregistrement de la version")
+        registry.add(job["version"], model, meta)
+        job.update(status="done", progress=1.0, step="Terminé", elapsed=round(time.time() - job["started"], 1))
+    except Exception as e:  # l'erreur est renvoyée à l'interface
+        job.update(status="error", error=str(e), step="Erreur")
+    finally:
+        _train_lock.release()
+
+
+@app.post("/train", status_code=202, tags=["entraînement"])
+def start_training(req: TrainRequest):
+    """Lance l'entraînement d'une nouvelle version en arrière-plan ; suivre la progression avec GET /train/{job_id}.
+
+    Même procédure que train.py : ajustement sur le train (validation, seuil auto), puis sur train + validation
+    (modèle final, évalué sur le test)."""
+    if sum(registry.is_custom(v) for v in registry.versions) >= MAX_CUSTOM_VERSIONS:
+        raise HTTPException(409, f"{MAX_CUSTOM_VERSIONS} versions personnalisées au maximum : supprimez-en une")
+    if not _train_lock.acquire(blocking=False):
+        raise HTTPException(409, "Un entraînement est déjà en cours, patientez qu'il se termine")
+    job = {"job_id": uuid.uuid4().hex[:8], "version": registry.next_version(), "status": "running",
+           "progress": 0.0, "step": "En attente", "started": time.time(), "elapsed": 0.0, "error": None,
+           "params": req.model_dump()}
+    jobs[job["job_id"]] = job
+    threading.Thread(target=run_training, args=(job, req), daemon=True).start()
+    return job
+
+
+def job_view(job):
+    if job["status"] == "running":
+        job = {**job, "elapsed": round(time.time() - job["started"], 1)}
+    return job
+
+
+@app.get("/train", tags=["entraînement"])
+def last_training():
+    """Dernier entraînement lancé (pour reprendre le suivi), ou null."""
+    last = max(jobs.values(), key=lambda j: j["started"], default=None)
+    return job_view(last) if last else None
+
+
+@app.get("/train/{job_id}", tags=["entraînement"])
+def training_status(job_id: str):
+    """Avancement d'un entraînement : status (running / done / error), progress (0 à 1), étape, durée."""
+    if job_id not in jobs:
+        raise HTTPException(404, "Entraînement inconnu")
+    return job_view(jobs[job_id])
 
 
 @app.post("/predict", response_model=PredictResponse)

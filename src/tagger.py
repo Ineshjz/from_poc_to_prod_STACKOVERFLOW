@@ -30,6 +30,7 @@ def load_posts(csv_path, min_tag_count=MIN_TAG_COUNT):
 FEATURE_SETS = {
     "word+char": "TF-IDF mots (1-2 grammes) + caractères (2-5 grammes)",
     "char": "TF-IDF caractères (2-5 grammes) seuls",
+    "word": "TF-IDF mots (1-2 grammes) seuls",
 }
 
 
@@ -43,6 +44,27 @@ def make_features(kind="word+char"):
 
 def make_classifier(C):
     return OneVsRestClassifier(LogisticRegression(C=C, class_weight="balanced", max_iter=2000))
+
+
+class OneVsRestLogReg:
+    """Une régression logistique par tag (équivalent de OneVsRestClassifier), entraînées une à une
+    pour pouvoir suivre la progression."""
+
+    def __init__(self, estimators):
+        self.estimators_ = estimators
+
+    def predict_proba(self, X):
+        return np.column_stack([e.predict_proba(X)[:, 1] for e in self.estimators_])
+
+
+def fit_one_vs_rest(X, Y, C, progress=None):
+    """progress(fraction) est appelé après chaque tag."""
+    estimators = []
+    for j in range(Y.shape[1]):
+        estimators.append(LogisticRegression(C=C, class_weight="balanced", max_iter=2000).fit(X, Y[:, j]))
+        if progress:
+            progress((j + 1) / Y.shape[1])
+    return OneVsRestLogReg(estimators)
 
 
 def predict_with_threshold(scores, threshold):
