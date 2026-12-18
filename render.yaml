@@ -12,6 +12,11 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.10
+      # Machine gratuite à CPU partagé : un seul thread de calcul évite la sur-souscription au build
+      - key: OMP_NUM_THREADS
+        value: "1"
+      - key: OPENBLAS_NUM_THREADS
+        value: "1"
 
   - type: web
     name: stackoverflow-tags-app

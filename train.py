@@ -58,10 +58,10 @@ def per_tag_metrics(Y, proba, threshold, classes):
              "f1": round(float(fi), 4), "support": int(si)} for t, pi, ri, fi, si in zip(classes, p, r, f, s)]
 
 
-def tune_threshold(titles, Y, tr, va, C):
+def tune_threshold(features, clf, titles, Y, va):
     """Seuil dont le nombre moyen de tags suggérés en validation est le plus proche du vrai nombre moyen.
-    (Le seuil qui maximise le micro-F1 ne suggère qu'un seul tag pour ~80 % des posts.)"""
-    features, clf = fit(titles[tr], Y[tr], C)
+    (Le seuil qui maximise le micro-F1 ne suggère qu'un seul tag pour ~80 % des posts.)
+    features / clf : modèle entraîné sur le train seul."""
     proba_val = clf.predict_proba(features.transform(titles[va]))
     true_mean = Y[va].sum(1).mean()
     gaps = [abs(predict_with_threshold(proba_val, t).sum(1).mean() - true_mean) for t in THRESHOLDS]
@@ -92,14 +92,24 @@ def main():
                        "n_posts": len(posts), "n_tags": len(mlb.classes_),
                        "n_test": int(te.sum())}}
 
+    # Un même jeu d'entraînement n'est ajusté qu'une fois : v1 et v2 partagent le modèle, seul le seuil change
+    fitted = {}
+
+    def get_fit(train_on):
+        key = tuple(train_on)
+        if key not in fitted:
+            tr = np.logical_or.reduce([masks[s] for s in key])
+            start = time.perf_counter()
+            features, clf = fit(titles[tr], Y[tr], C)
+            fitted[key] = (features, clf, tr, time.perf_counter() - start)
+            print(f"Modèle ajusté sur {'+'.join(key)} ({tr.sum()} posts) en {fitted[key][3]:.0f} s")
+        return fitted[key]
+
     for version, spec in VERSIONS.items():
-        start = time.perf_counter()
         threshold = spec["threshold"]
         if threshold == "tuned":
-            threshold = tune_threshold(titles, Y, masks["train"], masks["val"], C)
-        tr = np.logical_or.reduce([masks[s] for s in spec["train_on"]])
-        features, clf = fit(titles[tr], Y[tr], C)
-        train_seconds = time.perf_counter() - start
+            threshold = tune_threshold(*get_fit(["train"])[:2], titles, Y, masks["val"])
+        features, clf, tr, train_seconds = get_fit(spec["train_on"])
 
         proba_test = clf.predict_proba(features.transform(titles[te]))
         metrics = {k: round(float(v), 4) for k, v in evaluate(Y[te], proba_test, threshold).items()}

@@ -185,6 +185,10 @@ def load_reference(name, key):
     return json.loads(path.read_text(encoding="utf-8"))[key] if path.exists() else None
 
 
+def fmt_duration(seconds):
+    return f"{seconds:.0f} s" if seconds < 90 else f"{seconds / 60:.0f} min"
+
+
 def version_label(v, registry):
     return f"{v} (production)" if v == registry["production"] else v
 
@@ -283,7 +287,7 @@ def models_tab(registry):
             f"{prod['version']}) contre {bert['micro_f1']:.3f} (BERT), et un macro-F1 **meilleur** pour TF-IDF "
             f"({prod['metrics_test']['macro_f1']:.3f} contre {bert['macro_f1']:.3f}) : il gère mieux les tags rares.\n"
             f"- **Coût** : {prod['model_size_mb']} Mo contre {bert['model_size_mb']} Mo, inférence sur CPU en "
-            f"quelques millisecondes, entraînement en {prod['train_seconds']:.0f} s sans GPU (BERT : GPU T4 sur Colab).\n"
+            f"quelques millisecondes, entraînement en {fmt_duration(prod['train_seconds'])} sur CPU (BERT : GPU T4 sur Colab).\n"
             "- **Déploiement** : BERT ne tient pas dans les 512 Mo de RAM du plan gratuit Render.")
     st.markdown(f"Le passage de v1 à v2 ne change pas le modèle mais le **seuil de décision** : v1 maximise le "
                 f"micro-F1 mais ne suggère en moyenne que "
