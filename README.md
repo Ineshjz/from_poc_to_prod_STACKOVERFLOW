@@ -51,8 +51,12 @@ curl -F "file=@examples/questions.csv" http://localhost:8000/predict/csv -o ques
 ## Interface
 
 Interface Streamlit (`app/streamlit_app.py`) en trois pages, avec une barre de navigation en haut.
-L'en-tête, commun aux trois pages, affiche l'état de l'API et un sélecteur de **version du modèle** :
-toutes les prédictions utilisent la version choisie (production par défaut). Le thème clair ou sombre
+L'en-tête, commun aux trois pages, affiche l'état de l'API et un menu de **version du modèle** :
+toutes les prédictions utilisent la version choisie (production par défaut). Chaque version y est décrite :
+ce qui change par rapport aux autres, ses variables, sa régularisation C, son seuil et son micro-F1 de validation.
+
+![Choix de la version du modèle](docs/choix_modele.png)
+ Le thème clair ou sombre
 suit le réglage du système ; il est défini dans `.streamlit/config.toml` (police Inter, couleurs, rayons).
 
 **Suggérer** : saisir un titre (ou cliquer un exemple) puis Entrée. Les tags suggérés s'affichent avec leur

@@ -113,6 +113,15 @@ def ink():
     return ("#e6e8ef", "#a5a6fb") if dark else ("#1e2130", PRIMARY)
 
 
+def version_caption(v):
+    """Ce qui distingue une version : sa description, ses paramètres et son score de validation."""
+    hp = v["hyperparameters"]
+    val = v.get("metrics_val", {}).get("micro_f1")
+    return (f"{v['description']}  \nVariables : {FEATURES.get(hp.get('features', 'word+char'), '?')} · "
+            f"C = {hp['C']:g} · seuil {hp['threshold']:g}"
+            + (f" · micro-F1 val {val:.3f}" if val is not None else ""))
+
+
 def fmt_duration(seconds):
     return f"{seconds:.0f} s" if seconds < 90 else f"{seconds / 60:.0f} min"
 
@@ -140,8 +149,13 @@ def header(registry):
         versions = [v["version"] for v in registry["versions"]]
         if current_version() not in versions:
             st.session_state.model_version = registry["production"]
-        st.selectbox("Modèle", versions, key="model_version", label_visibility="collapsed", width=190,
-                     format_func=lambda v: f"Modèle {version_label(v, registry)}")
+        meta = {v["version"]: v for v in registry["versions"]}
+        with st.popover(f"Modèle {version_label(current_version(), registry)}", icon=":material/deployed_code:"):
+            st.markdown("**Version du modèle**")
+            st.caption("Toutes les prédictions utilisent la version choisie. Comparaison détaillée : page Modèles.")
+            st.radio("Version", versions, key="model_version", label_visibility="collapsed",
+                     format_func=lambda v: version_label(v, registry),
+                     captions=[version_caption(meta[v]) for v in versions])
 
 
 # ---------- Page 1 : une question ----------
@@ -158,6 +172,7 @@ def scores_chart(top_k, threshold):
     order = list(df.tag)
     base = alt.Chart(df).encode(
         y=alt.Y("tag:N", sort=order, title=None, axis=alt.Axis(labelFontSize=13, labelFont="JetBrains Mono",
+                                                                labelLimit=220,
                                                                 ticks=False, domain=False)),
         x=alt.X("score:Q", scale=alt.Scale(domain=[0, 1]), title=None,
                 axis=alt.Axis(format="%", tickCount=5, grid=True, gridOpacity=.35, domain=False)),
