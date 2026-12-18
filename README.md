@@ -22,7 +22,7 @@ pip install -r requirements.txt
 ## API et interface Streamlit
 
 ```bash
-python train.py                        # entraîne les versions du modèle -> registre models/ (~1 min)
+python train.py                        # (optionnel) ré-entraîne les versions -> registre models/ (~1 min)
 uvicorn api.main:app                   # terminal 1 : API
 streamlit run app/streamlit_app.py     # terminal 2 : interface
 python -m pytest tests                 # tests de l'API
@@ -60,7 +60,10 @@ models/<version>/metadata.json date, commit git, sha256 des données, hyperparam
 | v1 | modèle du notebook 01 (seuil qui maximise le micro-F1) | 0.625 | 0.564 | 0.524 | 1.28 |
 | v2 (production) | même modèle, seuil recalé pour suggérer autant de tags que les vrais posts | 0.525 | 0.562 | 0.536 | 1.53 |
 
-Pour publier une nouvelle version : l'ajouter dans `VERSIONS`, changer `PRODUCTION` si besoin, puis pousser.
+Les modèles sont versionnés dans git (26 Mo par version) : Render les charge tels quels, sans ré-entraîner.
+Pour publier une nouvelle version : l'ajouter dans `VERSIONS`, changer `PRODUCTION` si besoin,
+lancer `python train.py` en local, puis committer `models/` et pousser.
+`requirements-app.txt` fige les versions (notamment scikit-learn) avec lesquelles les modèles ont été sérialisés.
 BERT (`02_bert.ipynb`, micro-F1 0.567, macro-F1 0.481) sert de référence : 440 Mo, il ne tient pas
 dans la RAM du plan gratuit Render. Ses métriques sont dans `artifacts/results_bert.json`.
 
@@ -71,7 +74,7 @@ Application en ligne :
 - API (documentation interactive) : https://stackoverflow-tags-api.onrender.com/docs
 
 Le fichier `render.yaml` décrit deux services web (plan gratuit) :
-- `stackoverflow-tags-api` : entraîne les versions du modèle au build (`python train.py`) puis lance l'API ;
+- `stackoverflow-tags-api` : charge les modèles versionnés de `models/` et lance l'API ;
 - `stackoverflow-tags-app` : l'interface Streamlit, qui appelle l'API via la variable `API_URL`.
 
 Sur Render : **New > Blueprint**, choisir ce repo, puis **Apply**. Si l'URL attribuée à l'API

@@ -4,4 +4,4 @@ __pycache__/
 bert_out/
 *.pt
 *.safetensors
-models/
+models/*.joblib

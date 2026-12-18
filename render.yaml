@@ -5,18 +5,13 @@ services:
     name: stackoverflow-tags-api
     runtime: python
     plan: free
-    # Le modèle n'est pas versionné (models/ est ignoré) : on l'entraîne au build (~30 s)
-    buildCommand: pip install -r requirements-app.txt && python train.py
+    # Les modèles versionnés (models/v*/) sont dans le repo : pas d'entraînement au build
+    buildCommand: pip install -r requirements-app.txt
     startCommand: uvicorn api.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.10
-      # Machine gratuite à CPU partagé : un seul thread de calcul évite la sur-souscription au build
-      - key: OMP_NUM_THREADS
-        value: "1"
-      - key: OPENBLAS_NUM_THREADS
-        value: "1"
 
   - type: web
     name: stackoverflow-tags-app
