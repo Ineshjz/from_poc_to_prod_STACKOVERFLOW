@@ -1,0 +1,648 @@
+{
+  "created_at": "2026-12-18T10:42:12+00:00",
+  "git_commit": "68510fa",
+  "sklearn_version": "1.9.1",
+  "data": {
+    "file": "stackoverflow_posts.csv",
+    "sha256": "574c65bce6f1",
+    "n_posts": 4100,
+    "n_tags": 86,
+    "n_test": 826
+  },
+  "description": "Expérience : régularisation plus faible (C = 1), seuil recalé",
+  "algorithm": "TF-IDF mots (1-2 grammes) + caractères (2-5 grammes) + régression logistique one-vs-rest",
+  "hyperparameters": {
+    "features": "word+char",
+    "C": 1.0,
+    "threshold": 0.475,
+    "class_weight": "balanced"
+  },
+  "train_on": [
+    "train",
+    "val"
+  ],
+  "n_train": 3274,
+  "train_seconds": 28.5,
+  "metrics_val": {
+    "micro_f1": 0.5565,
+    "macro_f1": 0.4969,
+    "precision@3": 0.3422,
+    "recall@3": 0.6696,
+    "hamming_loss": 0.0165,
+    "tags_per_post": 1.5988
+  },
+  "metrics_test": {
+    "micro_f1": 0.5683,
+    "macro_f1": 0.5369,
+    "precision@3": 0.3458,
+    "recall@3": 0.6949,
+    "hamming_loss": 0.0157,
+    "tags_per_post": 1.5666
+  },
+  "per_tag_test": [
+    {
+      "tag": ".net",
+      "precision": 0.25,
+      "recall": 0.2609,
+      "f1": 0.2553,
+      "support": 46
+    },
+    {
+      "tag": "actionscript-3",
+      "precision": 0.5,
+      "recall": 0.7273,
+      "f1": 0.5926,
+      "support": 11
+    },
+    {
+      "tag": "ajax",
+      "precision": 0.4286,
+      "recall": 0.25,
+      "f1": 0.3158,
+      "support": 12
+    },
+    {
+      "tag": "algorithm",
+      "precision": 1.0,
+      "recall": 0.4286,
+      "f1": 0.6,
+      "support": 7
+    },
+    {
+      "tag": "android",
+      "precision": 0.8,
+      "recall": 0.6,
+      "f1": 0.6857,
+      "support": 20
+    },
+    {
+      "tag": "apache",
+      "precision": 0.5,
+      "recall": 0.4,
+      "f1": 0.4444,
+      "support": 5
+    },
+    {
+      "tag": "apache-flex",
+      "precision": 0.8889,
+      "recall": 0.7273,
+      "f1": 0.8,
+      "support": 11
+    },
+    {
+      "tag": "arrays",
+      "precision": 0.375,
+      "recall": 0.6667,
+      "f1": 0.48,
+      "support": 9
+    },
+    {
+      "tag": "asp.net",
+      "precision": 0.52,
+      "recall": 0.5652,
+      "f1": 0.5417,
+      "support": 46
+    },
+    {
+      "tag": "asp.net-mvc",
+      "precision": 0.7059,
+      "recall": 0.5455,
+      "f1": 0.6154,
+      "support": 22
+    },
+    {
+      "tag": "authentication",
+      "precision": 0.6,
+      "recall": 0.75,
+      "f1": 0.6667,
+      "support": 4
+    },
+    {
+      "tag": "c",
+      "precision": 0.5455,
+      "recall": 0.5714,
+      "f1": 0.5581,
+      "support": 21
+    },
+    {
+      "tag": "c#",
+      "precision": 0.3977,
+      "recall": 0.6733,
+      "f1": 0.5,
+      "support": 101
+    },
+    {
+      "tag": "c++",
+      "precision": 0.5455,
+      "recall": 0.4737,
+      "f1": 0.507,
+      "support": 38
+    },
+    {
+      "tag": "class",
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "support": 5
+    },
+    {
+      "tag": "cocoa",
+      "precision": 0.375,
+      "recall": 0.375,
+      "f1": 0.375,
+      "support": 8
+    },
+    {
+      "tag": "cocoa-touch",
+      "precision": 0.6667,
+      "recall": 0.3333,
+      "f1": 0.4444,
+      "support": 6
+    },
+    {
+      "tag": "cookies",
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "support": 4
+    },
+    {
+      "tag": "css",
+      "precision": 0.5625,
+      "recall": 0.45,
+      "f1": 0.5,
+      "support": 20
+    },
+    {
+      "tag": "data-binding",
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "support": 4
+    },
+    {
+      "tag": "database",
+      "precision": 0.2632,
+      "recall": 0.4545,
+      "f1": 0.3333,
+      "support": 11
+    },
+    {
+      "tag": "datetime",
+      "precision": 0.4286,
+      "recall": 0.6,
+      "f1": 0.5,
+      "support": 5
+    },
+    {
+      "tag": "debugging",
+      "precision": 0.5,
+      "recall": 0.4,
+      "f1": 0.4444,
+      "support": 5
+    },
+    {
+      "tag": "delphi",
+      "precision": 1.0,
+      "recall": 0.5,
+      "f1": 0.6667,
+      "support": 6
+    },
+    {
+      "tag": "django",
+      "precision": 1.0,
+      "recall": 0.9286,
+      "f1": 0.963,
+      "support": 14
+    },
+    {
+      "tag": "eclipse",
+      "precision": 0.8889,
+      "recall": 1.0,
+      "f1": 0.9412,
+      "support": 8
+    },
+    {
+      "tag": "events",
+      "precision": 0.5,
+      "recall": 0.5,
+      "f1": 0.5,
+      "support": 4
+    },
+    {
+      "tag": "excel",
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "support": 4
+    },
+    {
+      "tag": "facebook",
+      "precision": 1.0,
+      "recall": 0.75,
+      "f1": 0.8571,
+      "support": 4
+    },
+    {
+      "tag": "file",
+      "precision": 0.3333,
+      "recall": 0.25,
+      "f1": 0.2857,
+      "support": 4
+    },
+    {
+      "tag": "flash",
+      "precision": 1.0,
+      "recall": 0.8571,
+      "f1": 0.9231,
+      "support": 7
+    },
+    {
+      "tag": "forms",
+      "precision": 0.6,
+      "recall": 0.5,
+      "f1": 0.5455,
+      "support": 6
+    },
+    {
+      "tag": "git",
+      "precision": 0.8333,
+      "recall": 0.8333,
+      "f1": 0.8333,
+      "support": 6
+    },
+    {
+      "tag": "google-app-engine",
+      "precision": 0.625,
+      "recall": 0.625,
+      "f1": 0.625,
+      "support": 8
+    },
+    {
+      "tag": "html",
+      "precision": 0.4483,
+      "recall": 0.3939,
+      "f1": 0.4194,
+      "support": 33
+    },
+    {
+      "tag": "http",
+      "precision": 0.5,
+      "recall": 0.25,
+      "f1": 0.3333,
+      "support": 4
+    },
+    {
+      "tag": "image",
+      "precision": 0.2,
+      "recall": 0.375,
+      "f1": 0.2609,
+      "support": 8
+    },
+    {
+      "tag": "internet-explorer",
+      "precision": 0.3333,
+      "recall": 0.25,
+      "f1": 0.2857,
+      "support": 4
+    },
+    {
+      "tag": "iphone",
+      "precision": 0.6735,
+      "recall": 0.66,
+      "f1": 0.6667,
+      "support": 50
+    },
+    {
+      "tag": "java",
+      "precision": 0.7049,
+      "recall": 0.5972,
+      "f1": 0.6466,
+      "support": 72
+    },
+    {
+      "tag": "javascript",
+      "precision": 0.569,
+      "recall": 0.6111,
+      "f1": 0.5893,
+      "support": 54
+    },
+    {
+      "tag": "jquery",
+      "precision": 0.8571,
+      "recall": 0.6818,
+      "f1": 0.7595,
+      "support": 44
+    },
+    {
+      "tag": "json",
+      "precision": 1.0,
+      "recall": 0.4,
+      "f1": 0.5714,
+      "support": 5
+    },
+    {
+      "tag": "linq",
+      "precision": 0.8571,
+      "recall": 0.75,
+      "f1": 0.8,
+      "support": 8
+    },
+    {
+      "tag": "linq-to-sql",
+      "precision": 0.3333,
+      "recall": 0.2,
+      "f1": 0.25,
+      "support": 5
+    },
+    {
+      "tag": "linux",
+      "precision": 0.8,
+      "recall": 0.5714,
+      "f1": 0.6667,
+      "support": 7
+    },
+    {
+      "tag": "macos",
+      "precision": 1.0,
+      "recall": 0.1667,
+      "f1": 0.2857,
+      "support": 6
+    },
+    {
+      "tag": "math",
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "support": 5
+    },
+    {
+      "tag": "multithreading",
+      "precision": 0.75,
+      "recall": 0.5455,
+      "f1": 0.6316,
+      "support": 11
+    },
+    {
+      "tag": "mysql",
+      "precision": 0.5581,
+      "recall": 0.7742,
+      "f1": 0.6486,
+      "support": 31
+    },
+    {
+      "tag": "nhibernate",
+      "precision": 1.0,
+      "recall": 0.4,
+      "f1": 0.5714,
+      "support": 5
+    },
+    {
+      "tag": "objective-c",
+      "precision": 0.5217,
+      "recall": 0.5,
+      "f1": 0.5106,
+      "support": 24
+    },
+    {
+      "tag": "oop",
+      "precision": 0.125,
+      "recall": 0.125,
+      "f1": 0.125,
+      "support": 8
+    },
+    {
+      "tag": "oracle",
+      "precision": 0.75,
+      "recall": 0.75,
+      "f1": 0.75,
+      "support": 4
+    },
+    {
+      "tag": "performance",
+      "precision": 0.3333,
+      "recall": 0.25,
+      "f1": 0.2857,
+      "support": 8
+    },
+    {
+      "tag": "perl",
+      "precision": 0.4286,
+      "recall": 0.8571,
+      "f1": 0.5714,
+      "support": 7
+    },
+    {
+      "tag": "php",
+      "precision": 0.67,
+      "recall": 0.7128,
+      "f1": 0.6907,
+      "support": 94
+    },
+    {
+      "tag": "python",
+      "precision": 0.8108,
+      "recall": 0.6383,
+      "f1": 0.7143,
+      "support": 47
+    },
+    {
+      "tag": "qt",
+      "precision": 1.0,
+      "recall": 0.75,
+      "f1": 0.8571,
+      "support": 4
+    },
+    {
+      "tag": "regex",
+      "precision": 1.0,
+      "recall": 0.5833,
+      "f1": 0.7368,
+      "support": 12
+    },
+    {
+      "tag": "ruby",
+      "precision": 0.6667,
+      "recall": 0.5714,
+      "f1": 0.6154,
+      "support": 14
+    },
+    {
+      "tag": "ruby-on-rails",
+      "precision": 0.875,
+      "recall": 0.6667,
+      "f1": 0.7568,
+      "support": 21
+    },
+    {
+      "tag": "security",
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "support": 6
+    },
+    {
+      "tag": "sharepoint",
+      "precision": 1.0,
+      "recall": 0.6,
+      "f1": 0.75,
+      "support": 5
+    },
+    {
+      "tag": "silverlight",
+      "precision": 1.0,
+      "recall": 0.6,
+      "f1": 0.75,
+      "support": 5
+    },
+    {
+      "tag": "sockets",
+      "precision": 1.0,
+      "recall": 0.5,
+      "f1": 0.6667,
+      "support": 4
+    },
+    {
+      "tag": "spring",
+      "precision": 1.0,
+      "recall": 0.25,
+      "f1": 0.4,
+      "support": 4
+    },
+    {
+      "tag": "sql",
+      "precision": 0.3617,
+      "recall": 0.6296,
+      "f1": 0.4595,
+      "support": 27
+    },
+    {
+      "tag": "sql-server",
+      "precision": 0.6111,
+      "recall": 0.6111,
+      "f1": 0.6111,
+      "support": 18
+    },
+    {
+      "tag": "sql-server-2005",
+      "precision": 0.3333,
+      "recall": 0.4286,
+      "f1": 0.375,
+      "support": 7
+    },
+    {
+      "tag": "sqlite",
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "support": 4
+    },
+    {
+      "tag": "string",
+      "precision": 0.2941,
+      "recall": 0.5,
+      "f1": 0.3704,
+      "support": 10
+    },
+    {
+      "tag": "svn",
+      "precision": 0.7143,
+      "recall": 1.0,
+      "f1": 0.8333,
+      "support": 5
+    },
+    {
+      "tag": "swing",
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "support": 4
+    },
+    {
+      "tag": "user-interface",
+      "precision": 0.5,
+      "recall": 0.2,
+      "f1": 0.2857,
+      "support": 5
+    },
+    {
+      "tag": "vb.net",
+      "precision": 0.8571,
+      "recall": 0.5,
+      "f1": 0.6316,
+      "support": 12
+    },
+    {
+      "tag": "visual-c++",
+      "precision": 1.0,
+      "recall": 0.2,
+      "f1": 0.3333,
+      "support": 5
+    },
+    {
+      "tag": "visual-studio",
+      "precision": 0.5,
+      "recall": 0.625,
+      "f1": 0.5556,
+      "support": 8
+    },
+    {
+      "tag": "visual-studio-2008",
+      "precision": 0.6667,
+      "recall": 0.8571,
+      "f1": 0.75,
+      "support": 7
+    },
+    {
+      "tag": "web-services",
+      "precision": 0.5,
+      "recall": 0.4,
+      "f1": 0.4444,
+      "support": 5
+    },
+    {
+      "tag": "winapi",
+      "precision": 0.2857,
+      "recall": 0.2857,
+      "f1": 0.2857,
+      "support": 7
+    },
+    {
+      "tag": "windows",
+      "precision": 0.5,
+      "recall": 0.6,
+      "f1": 0.5455,
+      "support": 10
+    },
+    {
+      "tag": "winforms",
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "support": 6
+    },
+    {
+      "tag": "wpf",
+      "precision": 0.9167,
+      "recall": 0.6471,
+      "f1": 0.7586,
+      "support": 17
+    },
+    {
+      "tag": "xcode",
+      "precision": 0.6,
+      "recall": 0.3333,
+      "f1": 0.4286,
+      "support": 9
+    },
+    {
+      "tag": "xml",
+      "precision": 0.7,
+      "recall": 0.5833,
+      "f1": 0.6364,
+      "support": 12
+    }
+  ],
+  "version": "v4",
+  "model_size_mb": 26.0
+}

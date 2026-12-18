@@ -1,6 +1,6 @@
 {
-  "created_at": "2026-12-18T09:25:40+00:00",
-  "git_commit": "05771e8",
+  "created_at": "2026-12-18T10:42:12+00:00",
+  "git_commit": "68510fa",
   "sklearn_version": "1.9.1",
   "data": {
     "file": "stackoverflow_posts.csv",
@@ -10,8 +10,9 @@
     "n_test": 826
   },
   "description": "Même modèle, seuil recalé sur la validation pour suggérer autant de tags par question que les vrais posts",
-  "algorithm": "TF-IDF (mots 1-2 + caractères 2-5) + régression logistique one-vs-rest",
+  "algorithm": "TF-IDF mots (1-2 grammes) + caractères (2-5 grammes) + régression logistique one-vs-rest",
   "hyperparameters": {
+    "features": "word+char",
     "C": 0.25,
     "threshold": 0.525,
     "class_weight": "balanced"
@@ -21,7 +22,15 @@
     "val"
   ],
   "n_train": 3274,
-  "train_seconds": 20.6,
+  "train_seconds": 21.1,
+  "metrics_val": {
+    "micro_f1": 0.5579,
+    "macro_f1": 0.4918,
+    "precision@3": 0.3388,
+    "recall@3": 0.6644,
+    "hamming_loss": 0.0161,
+    "tags_per_post": 1.5397
+  },
   "metrics_test": {
     "micro_f1": 0.5623,
     "macro_f1": 0.5356,
